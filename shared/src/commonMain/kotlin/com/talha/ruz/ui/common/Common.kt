@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -122,6 +124,8 @@ fun DateTimePickerDialog(
             }
         },
     ) {
+        // DatePickerDialog içeriği üst üste dizer; alt alta olsun diye sütun.
+        Column(Modifier.verticalScroll(rememberScrollState())) {
         DatePicker(state = state, title = null, showModeToggle = false)
         if (allowTime) {
             Row(
@@ -137,6 +141,7 @@ fun DateTimePickerDialog(
                     TextButton(onClick = { time = null }) { Text("Saatsiz") }
                 }
             }
+        }
         }
     }
 
