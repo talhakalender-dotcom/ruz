@@ -15,24 +15,27 @@ import androidx.compose.runtime.setValue
 import com.talha.ruz.ui.localNow
 import com.talha.ruz.ui.tasks.NewTaskSheet
 import com.talha.ruz.ui.theme.RuzTheme
+import com.talha.ruz.widget.EXTRA_LIST_ID
 import kotlinx.coroutines.launch
 
 /**
  * Widget'taki +: uygulamayı açmadan, ana ekranın üstünde alttan "Yeni görev" paneli (Google Görevler widget'ı gibi).
- * Görev varsayılan olarak Hızlı notlar'a eklenir; panelden başka liste seçilebilir.
+ * Görev widget'ta gösterilen listeye (varsayılan Hızlı notlar) eklenir; panelden başka liste seçilebilir.
  */
 class QuickAddActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val repo = (application as RuzApplication).deps.repository
+        val wanted = intent.getStringExtra(EXTRA_LIST_ID)
         setContent {
             RuzTheme {
                 val lists by repo.lists.collectAsState(emptyList())
                 var quickId by remember { mutableStateOf<String?>(null) }
                 val scope = rememberCoroutineScope()
                 LaunchedEffect(Unit) { quickId = repo.ensureQuickList() }
-                val target = quickId
+                // Widget'ta gösterilen liste (hâlâ varsa), yoksa Hızlı notlar.
+                val target = lists.firstOrNull { it.id == wanted }?.id ?: quickId
                 if (target != null && lists.isNotEmpty()) {
                     NewTaskSheet(
                         lists = lists,

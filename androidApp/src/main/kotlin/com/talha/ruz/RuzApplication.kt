@@ -3,7 +3,7 @@ package com.talha.ruz
 import android.app.Application
 import com.talha.ruz.platform.RuzDeps
 import com.talha.ruz.platform.createRuzDeps
-import com.talha.ruz.widget.RuzWidget
+import com.talha.ruz.widget.RuzWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -25,7 +25,7 @@ class RuzApplication : Application() {
             repo.tasks
                 .drop(1)
                 .debounce(800)
-                .collect { runCatching { RuzWidget.refresh(this@RuzApplication) } }
+                .collect { runCatching { RuzWidgets.refresh(this@RuzApplication) } }
         }
     }
 }

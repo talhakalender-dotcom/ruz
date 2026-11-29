@@ -8,7 +8,9 @@ import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import com.talha.ruz.widget.RuzWidget
+import com.talha.ruz.widget.EXTRA_LIST_ID
+import com.talha.ruz.widget.RuzWidgets
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,7 +18,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Widget'taki 🎤: uygulamayı açmadan (şeffaf ekran) Türkçe konuşma tanımayı başlatır,
- * söyleneni doğrudan "Hızlı notlar" listesine görev olarak ekler.
+ * söyleneni widget'ta gösterilen listeye (varsayılan Hızlı notlar) görev olarak ekler.
  */
 class QuickVoiceActivity : ComponentActivity() {
     private val recognize = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -32,9 +34,11 @@ class QuickVoiceActivity : ComponentActivity() {
         val repo = (application as RuzApplication).deps.repository
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
             val quick = repo.ensureQuickList()
-            repo.addTask(quick, text.replaceFirstChar { it.uppercase() })
-            Toast.makeText(applicationContext, "Hızlı notlara eklendi: $text", Toast.LENGTH_SHORT).show()
-            runCatching { RuzWidget.refresh(applicationContext) }
+            val lists = repo.lists.first()
+            val target = lists.firstOrNull { it.id == intent.getStringExtra(EXTRA_LIST_ID) } ?: lists.first { it.id == quick }
+            repo.addTask(target.id, text.replaceFirstChar { it.uppercase() })
+            Toast.makeText(applicationContext, "${target.name} listesine eklendi: $text", Toast.LENGTH_SHORT).show()
+            runCatching { RuzWidgets.refresh(applicationContext) }
             finish()
         }
     }

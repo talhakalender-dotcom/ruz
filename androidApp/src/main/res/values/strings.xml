@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Ruz</string>
-    <string name="widget_name">Ruz · Görevler</string>
-    <string name="widget_description">Geciken, bugünkü ve yakındaki görevler; sesle Hızlı not ve yeni görev</string>
+    <string name="widget_name">Ruz · Bugün ve yakında</string>
+    <string name="widget_description">Geciken, bugünkü ve yakındaki görevler</string>
+    <string name="list_widget_name">Ruz · Liste</string>
+    <string name="list_widget_description">Seçtiğin listenin görevleri; sesle ve + ile ekleme</string>
 </resources>

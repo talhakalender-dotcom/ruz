@@ -45,6 +45,27 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Ruz.Translucent" />
 
+        <!-- Liste widget'ında başlığa dokununca açılan liste seçici. -->
+        <activity
+            android:name=".ListPickerActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Ruz.Translucent" />
+
+        <!-- Liste widget'ı (Google Görevler gibi): seçili listenin görevleri, 🎤 ve +. -->
+        <receiver
+            android:name=".widget.RuzListWidgetReceiver"
+            android:exported="true"
+            android:label="@string/list_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/ruz_list_widget_info" />
+        </receiver>
+
         <!-- Ana ekran widget'ı: geciken/bugünkü/yakındaki görevler, sesli Hızlı not, yeni görev. -->
         <receiver
             android:name=".widget.RuzWidgetReceiver"
