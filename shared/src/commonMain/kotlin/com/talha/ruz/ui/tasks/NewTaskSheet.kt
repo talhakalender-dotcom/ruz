@@ -83,7 +83,8 @@ fun NewTaskSheet(
         onSave(NewTask(listId, title.trim(), notes.trim(), starred, dates))
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = colors.surfaceContainerLow) {
+    // Tarih seçici açıkken panel gizlenir (seçici panelin arkasında kalmasın); yazılanlar korunur.
+    if (!pickStart && !pickDue) ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = colors.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp).imePadding()) {
             if (chooseList && lists.size > 1) {
                 Row(
