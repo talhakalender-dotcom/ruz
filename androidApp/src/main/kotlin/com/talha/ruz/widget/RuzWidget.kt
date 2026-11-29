@@ -8,11 +8,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceTheme
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
-import androidx.glance.appwidget.CheckBox
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.ActionCallback
@@ -24,6 +26,7 @@ import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
@@ -31,11 +34,15 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
+import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.talha.ruz.MainActivity
+import com.talha.ruz.QuickAddActivity
 import com.talha.ruz.QuickVoiceActivity
+import com.talha.ruz.R
 import com.talha.ruz.data.RuzTask
 import com.talha.ruz.platform.RuzAndroid
 import com.talha.ruz.ui.epochToLocal
@@ -103,11 +110,12 @@ private val TaskIdKey = ActionParameters.Key<String>("taskId")
 @Composable
 private fun Content(context: Context, s: WidgetState) {
     val colors = GlanceTheme.colors
-    val title = TextStyle(color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-    val section = TextStyle(color = colors.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-    val body = TextStyle(color = colors.onSurface, fontSize = 13.sp)
-    val late = TextStyle(color = colors.error, fontSize = 13.sp)
-    val muted = TextStyle(color = colors.onSurfaceVariant, fontSize = 12.sp)
+    // Yazı boyutları Google Görevler widget'ıyla aynı ölçekte.
+    val title = TextStyle(color = colors.onSurface, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+    val section = TextStyle(color = colors.primary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    val body = TextStyle(color = colors.onSurface, fontSize = 17.sp)
+    val late = TextStyle(color = colors.error, fontSize = 17.sp)
+    val muted = TextStyle(color = colors.onSurfaceVariant, fontSize = 14.sp)
 
     fun openApp(extra: (Intent) -> Unit = {}) = actionStartActivity(
         Intent(context, MainActivity::class.java)
@@ -121,48 +129,68 @@ private fun Content(context: Context, s: WidgetState) {
     }
 
     @Composable
-    fun TaskLine(t: RuzTask, style: TextStyle, trailing: String?) {
-        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            CheckBox(
-                checked = false,
-                onCheckedChange = actionRunCallback<CompleteTaskAction>(actionParametersOf(TaskIdKey to t.id)),
+    fun Pill(icon: Int, description: String, onClick: androidx.glance.action.Action) {
+        Box(
+            GlanceModifier.width(64.dp).height(40.dp).background(colors.primary).cornerRadius(20.dp).clickable(onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                provider = ImageProvider(icon),
+                contentDescription = description,
+                colorFilter = ColorFilter.tint(colors.onPrimary),
+                modifier = GlanceModifier.size(24.dp),
             )
+        }
+    }
+
+    @Composable
+    fun TaskLine(t: RuzTask, style: TextStyle, trailing: String?) {
+        Row(GlanceModifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                GlanceModifier.size(40.dp)
+                    .clickable(actionRunCallback<CompleteTaskAction>(actionParametersOf(TaskIdKey to t.id))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    provider = ImageProvider(R.drawable.ic_widget_ring),
+                    contentDescription = "Tamamla",
+                    colorFilter = ColorFilter.tint(if (style == late) colors.error else colors.onSurfaceVariant),
+                    modifier = GlanceModifier.size(26.dp),
+                )
+            }
             Text(
                 t.title,
                 style = style,
                 maxLines = 1,
-                modifier = GlanceModifier.defaultWeight().clickable(openTask(t.id)),
+                modifier = GlanceModifier.defaultWeight().padding(start = 10.dp).clickable(openTask(t.id)),
             )
             if (trailing != null) Text(trailing, style = muted, modifier = GlanceModifier.padding(start = 6.dp))
         }
     }
 
     Column(
-        GlanceModifier.fillMaxSize().background(colors.widgetBackground).cornerRadius(20.dp).padding(12.dp),
+        GlanceModifier.fillMaxSize().background(colors.widgetBackground).cornerRadius(24.dp)
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
     ) {
-        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(GlanceModifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Ruz", style = title, modifier = GlanceModifier.defaultWeight().clickable(openApp()))
-            Text(
-                "🎤",
-                style = TextStyle(fontSize = 18.sp),
-                modifier = GlanceModifier.padding(horizontal = 10.dp).clickable(
-                    actionStartActivity(
-                        Intent(context, QuickVoiceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    ),
-                ),
+            Pill(
+                R.drawable.ic_widget_mic,
+                "Sesle Hızlı not",
+                actionStartActivity(Intent(context, QuickVoiceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)),
             )
-            Text(
-                " + ",
-                style = TextStyle(color = colors.onPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold),
-                modifier = GlanceModifier.background(colors.primary).cornerRadius(14.dp).padding(horizontal = 6.dp)
-                    .clickable(openApp { it.putExtra(MainActivity.EXTRA_ACTION, MainActivity.ACTION_CAPTURE) }),
+            Spacer(GlanceModifier.width(8.dp))
+            Pill(
+                R.drawable.ic_widget_add,
+                "Yeni görev",
+                actionStartActivity(Intent(context, QuickAddActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)),
             )
         }
         Spacer(GlanceModifier.height(4.dp))
         LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
-            item { Text("Bugün", style = section, modifier = GlanceModifier.padding(top = 6.dp)) }
+            item { Text("Bugün", style = section, modifier = GlanceModifier.padding(start = 8.dp, top = 6.dp)) }
             if (s.today.isEmpty() && s.overdue.isEmpty()) {
-                item { Text("Bugün için görev yok", style = muted) }
+                item { Text("Bugün için görev yok", style = muted, modifier = GlanceModifier.padding(start = 8.dp, top = 4.dp)) }
             }
             s.overdue.forEach { t ->
                 item { TaskLine(t, late, "gecikti") }
@@ -173,7 +201,7 @@ private fun Content(context: Context, s: WidgetState) {
                 item { TaskLine(t, body, time) }
             }
             if (s.upcoming.isNotEmpty()) {
-                item { Text("Yakında", style = section, modifier = GlanceModifier.padding(top = 8.dp)) }
+                item { Text("Yakında", style = section, modifier = GlanceModifier.padding(start = 8.dp, top = 10.dp)) }
                 s.upcoming.forEach { u ->
                     val day = when (u.days) {
                         1 -> "yarın"

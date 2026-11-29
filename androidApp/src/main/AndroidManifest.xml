@@ -36,6 +36,15 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Ruz.Translucent" />
 
+        <!-- Widget'taki +: uygulamayı açmadan alttan "Yeni görev" paneli. -->
+        <activity
+            android:name=".QuickAddActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Ruz.Translucent" />
+
         <!-- Ana ekran widget'ı: geciken/bugünkü/yakındaki görevler, sesli Hızlı not, yeni görev. -->
         <receiver
             android:name=".widget.RuzWidgetReceiver"
