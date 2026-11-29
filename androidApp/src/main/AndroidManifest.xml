@@ -28,7 +28,15 @@
             </intent-filter>
         </activity>
 
-        <!-- Ana ekran widget'ı: bugünün planı, son tarihler, alışkanlıklar, hızlı ekleme. -->
+        <!-- Widget'taki 🎤: uygulamayı açmadan sesle Hızlı notlara ekler (şeffaf, son uygulamalarda görünmez). -->
+        <activity
+            android:name=".QuickVoiceActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Ruz.Translucent" />
+
+        <!-- Ana ekran widget'ı: geciken/bugünkü/yakındaki görevler, sesli Hızlı not, yeni görev. -->
         <receiver
             android:name=".widget.RuzWidgetReceiver"
             android:exported="true"

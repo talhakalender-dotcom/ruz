@@ -15,7 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 
 /**
  * Android'in konuşma tanıma penceresi (Türkçe). Mikrofon izni istemez; tanımayı sistem yapar.
- * Söylenen metin kutuya düşer, kullanıcı önizlemeyi görüp kendisi gönderir.
+ * Söylenen metin görev kutusuna düşer, kullanıcı kendisi kaydeder.
  */
 @Composable
 actual fun rememberSpeechInput(onText: (String) -> Unit): (() -> Unit)? {
@@ -32,7 +32,7 @@ actual fun rememberSpeechInput(onText: (String) -> Unit): (() -> Unit)? {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-                putExtra(RecognizerIntent.EXTRA_PROMPT, "Aklına geleni söyle")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Görevi söyle")
             }
             try {
                 launcher.launch(intent)

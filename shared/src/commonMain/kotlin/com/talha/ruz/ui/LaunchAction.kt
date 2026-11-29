@@ -1,14 +1,14 @@
 package com.talha.ruz.ui
 
 /**
- * Uygulamanın dışından (widget) gelen istek. [nonce] her istekte değişir; aynı istek tekrar gelse de çalışsın diye.
+ * Uygulamanın dışından (widget, bildirim) gelen istek. [nonce] her istekte değişir; aynı istek tekrar gelse de çalışsın diye.
  */
-data class LaunchAction(val kind: String, val nonce: Long) {
+data class LaunchAction(val kind: String, val nonce: Long, val taskId: String? = null) {
     companion object {
-        /** Yakalama kutusunu aç (klavye). */
+        /** Hızlı notlar sekmesinde yeni görev paneli. */
         const val CAPTURE = "capture"
 
-        /** Sesle yazmayı başlat. */
-        const val VOICE = "voice"
+        /** [taskId] görevinin detayını aç. */
+        const val OPEN_TASK = "open"
     }
 }

@@ -12,13 +12,11 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.talha.ruz.data.RuzItem
-import com.talha.ruz.data.RuzRepository
+import com.talha.ruz.data.RuzTask
+import com.talha.ruz.data.TaskRepository
 import com.talha.ruz.remind.reminderTriggerAt
-import com.talha.ruz.ui.dayLabel
-import com.talha.ruz.ui.epochToLocal
 import com.talha.ruz.ui.localNow
-import com.talha.ruz.ui.timeRangeLabel
+import com.talha.ruz.ui.pointLabel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -34,31 +32,39 @@ internal object Reminders {
     const val ACTION_FIRE = "com.talha.ruz.REMINDER"
     const val ACTION_DONE = "com.talha.ruz.REMINDER_DONE"
     const val ACTION_SNOOZE = "com.talha.ruz.REMINDER_SNOOZE"
-    const val EXTRA_ID = "itemId"
+    const val EXTRA_ID = "taskId"
+
+    /** Uygulamayı açan niyetteki "şu görevin detayını aç" bilgisi. */
+    const val EXTRA_OPEN_TASK = "ruz.openTask"
     private const val PREFS = "reminders"
     private const val KEY_IDS = "scheduled"
     private const val SNOOZE_MIN = 10
     private const val HORIZON_DAYS = 60L
 
     /** İşler her değiştiğinde alarmları eşitler (uygulama açıkken). */
-    fun start(context: Context, repository: RuzRepository, scope: CoroutineScope) {
+    fun start(context: Context, repository: TaskRepository, scope: CoroutineScope) {
         ensureChannel(context)
         scope.launch {
-            repository.items
+            repository.tasks
                 .map { plan(it) }
                 .distinctUntilChanged()
                 .collect { apply(context, it) }
         }
     }
 
-    /** İş kimliği → alarm anı. Yalnız bitmemiş, gelecekteki (60 gün içinde) hatırlatmalar. */
-    fun plan(items: List<RuzItem>): Map<String, Long> {
+    /**
+     * Görev kimliği → alarm anı. Yalnız bitmemiş, gelecekteki (60 gün içinde) hatırlatmalar.
+     * Hatırlatma ilk tarihe göredir: tarih/saat, yoksa son tarih.
+     */
+    fun plan(tasks: List<RuzTask>): Map<String, Long> {
         val tz = TimeZone.currentSystemDefault()
         val now = System.currentTimeMillis()
         val horizon = now + HORIZON_DAYS * 86_400_000L
-        return items.asSequence()
-            .filter { !it.done && it.startAt != null }
-            .mapNotNull { i -> reminderTriggerAt(i.startAt!!, i.allDay, i.reminderMinBefore, tz)?.let { i.id to it } }
+        return tasks.asSequence()
+            .filter { !it.done && it.dates.firstAt != null }
+            .mapNotNull { t ->
+                reminderTriggerAt(t.dates.firstAt!!, !t.dates.firstHasTime, t.reminderMinBefore, tz)?.let { t.id to it }
+            }
             .filter { (_, at) -> at > now && at < horizon }
             .toMap()
     }
@@ -127,20 +133,20 @@ internal object Reminders {
 
     fun notificationId(id: String): Int = id.hashCode()
 
-    fun show(context: Context, item: RuzItem) {
+    fun show(context: Context, item: RuzTask) {
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         ensureChannel(context)
-        val start = item.startAt ?: return
-        val day = dayLabel(epochToLocal(start).date, localNow().date)
-        val text = buildString {
-            if (item.isMilestone) append("◆ Son tarih · ")
-            append(day)
-            append(if (item.allDay) " · tam gün" else " " + timeRangeLabel(item))
-        }
+        val d = item.dates
+        val today = localNow().date
+        val text = listOfNotNull(
+            d.startAt?.let { pointLabel(it, d.startHasTime, today) },
+            d.dueAt?.let { "Son tarih: " + pointLabel(it, d.dueHasTime, today) },
+        ).joinToString(" · ")
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
-            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            ?.putExtra(EXTRA_OPEN_TASK, item.id)
         val open = launch?.let {
             PendingIntent.getActivity(context, notificationId(item.id), it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
@@ -148,7 +154,7 @@ internal object Reminders {
             .takeIf { it != 0 } ?: context.applicationInfo.icon
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(icon)
-            .setContentTitle(item.text)
+            .setContentTitle(item.title)
             .setContentText(text)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

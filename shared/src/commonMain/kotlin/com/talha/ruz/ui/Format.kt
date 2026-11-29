@@ -6,7 +6,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.talha.ruz.data.RuzItem
+import com.talha.ruz.data.RuzTask
+import com.talha.ruz.tasks.TaskDates
+import com.talha.ruz.tasks.nextDayStart
 import com.talha.ruz.ui.plan.TurkishDayShort
 import kotlinx.coroutines.delay
 import kotlinx.datetime.DateTimeUnit
@@ -19,14 +21,17 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 val TurkishMonthShort = listOf("Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara")
+val TurkishMonthLong = listOf("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık")
+val TurkishDayLong = listOf("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
 
 fun localNow(): LocalDateTime = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
 
-/** Dakikada bir yenilenen şimdiki zaman; etiketler ("Bugün", "Yarın") gece yarısı kendiliğinden değişir. */
+fun nowMs(): Long = Clock.System.now().toEpochMilliseconds()
+
+/** Yarım dakikada bir yenilenen şimdiki zaman; etiketler ("Bugün", "Yarın") gece yarısı kendiliğinden değişir. */
 @Composable
 fun rememberNow(): LocalDateTime {
     var now by remember { mutableStateOf(localNow()) }
@@ -39,7 +44,7 @@ fun rememberNow(): LocalDateTime {
     return now
 }
 
-/** "Bugün", "Yarın", "Cmt 29 Kas", gelecek yılsa "Pzt 4 Oca 2027". */
+/** "Bugün", "Yarın", "Cmt 29 Kas", başka yılsa "Pzt 4 Oca 2027". */
 fun dayLabel(d: LocalDate, today: LocalDate): String = when (d) {
     today -> "Bugün"
     today.plus(1, DateTimeUnit.DAY) -> "Yarın"
@@ -51,32 +56,38 @@ fun dayLabel(d: LocalDate, today: LocalDate): String = when (d) {
     }
 }
 
-fun hhmm(t: LocalTime): String = "${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}"
+/** Detay ekranı için uzun tarih: "2 Aralık 2026 Çarşamba". */
+fun longDayLabel(d: LocalDate): String =
+    "${d.day} ${TurkishMonthLong[d.month.ordinal]} ${d.year} ${TurkishDayLong[d.dayOfWeek.isoDayNumber - 1]}"
 
-fun durationLabel(min: Int): String = when {
-    min % 60 == 0 -> "${min / 60} sa"
-    min > 60 -> "${min / 60} sa ${min % 60} dk"
-    else -> "$min dk"
-}
+fun hhmm(t: LocalTime): String = "${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}"
 
 fun epochToLocal(ms: Long): LocalDateTime =
     Instant.fromEpochMilliseconds(ms).toLocalDateTime(TimeZone.currentSystemDefault())
 
-/** "14:00–15:00" ya da "Tam gün". */
-fun timeRangeLabel(item: RuzItem): String {
-    val start = item.startAt ?: return ""
-    if (item.allDay) return "Tam gün"
-    val s = epochToLocal(start)
-    val d = item.durationMin ?: return hhmm(s.time)
-    val e = epochToLocal(start + d.minutes.inWholeMilliseconds)
-    return "${hhmm(s.time)}–${hhmm(e.time)}"
+/** "Yarın 14:00" ya da "Cmt 29 Kas". */
+fun pointLabel(ms: Long, hasTime: Boolean, today: LocalDate): String {
+    val l = epochToLocal(ms)
+    val day = dayLabel(l.date, today)
+    return if (hasTime) "$day ${hhmm(l.time)}" else day
 }
 
-/** Listelerde öğenin altına yazılan zaman: "◆ Yarın 14:00–15:00", "Cuma · tam gün". */
-fun whenLabel(item: RuzItem, today: LocalDate): String? {
-    val start = item.startAt ?: return null
-    val s = epochToLocal(start)
-    val prefix = if (item.isMilestone) "◆ " else ""
-    val day = dayLabel(s.date, today)
-    return if (item.allDay) "$prefix$day" else "$prefix$day ${timeRangeLabel(item)}"
+/** Listede görevin altındaki küçük tarih etiketi: "Yarın 14:00", "Son: 15 Ara", "2 Ara → 5 Ara". */
+fun datesLabel(d: TaskDates, today: LocalDate): String? {
+    val s = d.startAt
+    val e = d.dueAt
+    return when {
+        s != null && e != null -> pointLabel(s, d.startHasTime, today) + " → " + pointLabel(e, d.dueHasTime, today)
+        s != null -> pointLabel(s, d.startHasTime, today)
+        e != null -> "Son: " + pointLabel(e, d.dueHasTime, today)
+        else -> null
+    }
+}
+
+/** Son tarihi geçti mi? (Saatsiz son tarih gün bitince geçer.) */
+fun RuzTask.isOverdue(now: Long, tz: TimeZone = TimeZone.currentSystemDefault()): Boolean {
+    if (done) return false
+    val at = dates.dueAt ?: return false
+    val end = if (dates.dueHasTime) at else nextDayStart(at, tz)
+    return end <= now
 }

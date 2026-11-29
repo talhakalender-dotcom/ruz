@@ -1,0 +1,33 @@
+-- Görevler. parent_id doluysa alt görevdir (tek kademe).
+-- start_at: "Tarih/saat" (Gantt çubuğunun başı), due_at: "Son tarih" (çubuğun sonu).
+-- Saatsiz tarih o günün yerel gece yarısı olarak saklanır (*_has_time = 0).
+-- repeat_rule: tekrar kuralı (Recurrence.encode); tamamlanınca sıradaki tekrar yeni görev olarak eklenir.
+CREATE TABLE task (
+    id TEXT NOT NULL PRIMARY KEY,
+    list_id TEXT NOT NULL,
+    parent_id TEXT,
+    title TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    starred INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
+    done INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
+    done_at INTEGER,
+    start_at INTEGER,
+    start_has_time INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
+    due_at INTEGER,
+    due_has_time INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
+    sort_order REAL NOT NULL,
+    collapsed INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
+    reminder_min_before INTEGER,
+    repeat_rule TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
+);
+
+CREATE INDEX task_by_list ON task(list_id);
+
+selectAll:
+SELECT * FROM task;
+
+upsert:
+INSERT OR REPLACE INTO task VALUES ?;

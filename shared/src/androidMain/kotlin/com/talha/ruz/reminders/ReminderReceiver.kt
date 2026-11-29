@@ -22,7 +22,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 val repo = RuzAndroid.deps(app).repository
                 when (intent.action) {
                     Reminders.ACTION_FIRE -> {
-                        val item = repo.items.first().firstOrNull { it.id == id }
+                        val item = repo.tasks.first().firstOrNull { it.id == id }
                         if (item != null && !item.done) Reminders.show(app, item)
                     }
                     Reminders.ACTION_DONE -> {
@@ -48,8 +48,8 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                val items = RuzAndroid.deps(app).repository.items.first()
-                Reminders.apply(app, Reminders.plan(items))
+                val tasks = RuzAndroid.deps(app).repository.tasks.first()
+                Reminders.apply(app, Reminders.plan(tasks))
             } finally {
                 pending.finish()
             }

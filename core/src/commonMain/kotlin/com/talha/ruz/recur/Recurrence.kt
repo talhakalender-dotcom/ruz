@@ -75,6 +75,10 @@ data class Recurrence(
         return out.sorted()
     }
 
+    /** [anchor] kuralına göre [after] gününden sonraki ilk tekrar (4 yıl içinde yoksa null). */
+    fun nextAfter(anchor: LocalDate, after: LocalDate): LocalDate? =
+        occurrences(anchor, after.plus(1, DateTimeUnit.DAY), after.plus(4 * 366, DateTimeUnit.DAY)).firstOrNull()
+
     /** Türkçe etiket: "Her gün", "Her pazartesi, perşembe", "2 haftada bir cuma", "Her ayın 15'i". */
     fun label(): String {
         val names = listOf("pazartesi", "salı", "çarşamba", "perşembe", "cuma", "cumartesi", "pazar")

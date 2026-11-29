@@ -2,6 +2,7 @@ package com.talha.ruz.widget
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -30,60 +31,58 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
-import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.talha.ruz.MainActivity
-import com.talha.ruz.data.HabitCheck
-import com.talha.ruz.data.RuzHabit
-import com.talha.ruz.data.RuzItem
+import com.talha.ruz.QuickVoiceActivity
+import com.talha.ruz.data.RuzTask
 import com.talha.ruz.platform.RuzAndroid
 import com.talha.ruz.ui.epochToLocal
+import com.talha.ruz.ui.hhmm
+import com.talha.ruz.ui.isOverdue
 import com.talha.ruz.ui.localNow
-import com.talha.ruz.ui.timeRangeLabel
 import kotlinx.coroutines.flow.first
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
-import kotlinx.datetime.isoDayNumber
-import kotlinx.datetime.plus
+
+/** Yakında bölümündeki bir görev: en yakın tarihi, kaç gün kaldığı, başlangıç mı son tarih mi. */
+private data class Upcoming(val task: RuzTask, val days: Int, val isDue: Boolean, val at: Long)
 
 /** Widget'ın gösterdiği anlık durum. */
 private data class WidgetState(
-    val today: LocalDate,
-    val todayItems: List<RuzItem>,
-    val deadlines: List<Pair<RuzItem, Int>>,
-    val habits: List<Pair<RuzHabit, Boolean>>,
+    val today: List<RuzTask>,
+    val overdue: List<RuzTask>,
+    val upcoming: List<Upcoming>,
 )
+
+private fun LocalDate.of(ms: Long?): LocalDate? = ms?.let { epochToLocal(it).date }
 
 private suspend fun loadState(context: Context): WidgetState {
     val repo = RuzAndroid.deps(context).repository
     val today = localNow().date
-    val items = repo.items.first()
-    val habits = repo.habits.first()
-    val checks: List<HabitCheck> = repo.habitChecks.first()
-    val todayItems = items
-        .filter { !it.done && it.startAt != null && epochToLocal(it.startAt!!).date == today }
-        .sortedWith(compareBy({ !it.allDay }, { it.startAt }))
-    val horizon = today.plus(14, DateTimeUnit.DAY)
-    val deadlines = items
-        .filter { !it.done && it.isMilestone && it.startAt != null }
-        .mapNotNull { i ->
-            val d = epochToLocal(i.startAt!!).date
-            if (d >= today && d <= horizon) i to today.daysUntil(d) else null
-        }
-        .sortedBy { it.second }
-        .take(4)
-    val dueHabits = habits
-        .filter { h -> h.weekdays.isEmpty() || today.dayOfWeek.isoDayNumber in h.weekdays }
-        .map { h -> h to checks.any { it.habitId == h.id && it.day == today } }
-    return WidgetState(today, todayItems, deadlines, dueHabits)
+    val now = System.currentTimeMillis()
+    val open = repo.tasks.first().filter { !it.done && it.hasDates }
+    val overdue = open.filter { it.isOverdue(now) }.sortedBy { it.dates.dueAt }
+    val todayTasks = open
+        .filter { it !in overdue }
+        .filter { today.of(it.dates.startAt) == today || today.of(it.dates.dueAt) == today }
+        .sortedWith(compareBy({ it.dates.firstHasTime.not() }, { it.dates.firstAt }))
+    val shown = (overdue + todayTasks).map { it.id }.toSet()
+    val upcoming = open.filter { it.id !in shown }.mapNotNull { t ->
+        // Bugünden sonraki ilk olay: başlangıç ya da son tarih.
+        val events = listOfNotNull(
+            t.dates.startAt?.let { Triple(it, false, today.of(it)!!) },
+            t.dates.dueAt?.let { Triple(it, true, today.of(it)!!) },
+        ).filter { it.third > today }.sortedBy { it.first }
+        events.firstOrNull()?.let { (at, isDue, day) -> Upcoming(t, today.daysUntil(day), isDue, at) }
+    }.sortedBy { it.at }
+    return WidgetState(todayTasks, overdue, upcoming)
 }
 
 /**
- * Ana ekran widget'ı: bugünün planı (dokununca biter), yaklaşan son tarihler, bugünün alışkanlıkları,
- * hızlı ekleme ve sesle ekleme.
+ * Ana ekran widget'ı: geciken ve bugünkü görevler, yakında başlayacak/son tarihi gelecek görevler
+ * (sığdığı kadar, kaydırılabilir), 🎤 ile Hızlı notlara sesli ekleme ve + ile yeni görev.
  */
 class RuzWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -99,8 +98,7 @@ class RuzWidget : GlanceAppWidget() {
     }
 }
 
-private val ItemIdKey = ActionParameters.Key<String>("itemId")
-private val HabitIdKey = ActionParameters.Key<String>("habitId")
+private val TaskIdKey = ActionParameters.Key<String>("taskId")
 
 @Composable
 private fun Content(context: Context, s: WidgetState) {
@@ -108,101 +106,91 @@ private fun Content(context: Context, s: WidgetState) {
     val title = TextStyle(color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
     val section = TextStyle(color = colors.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     val body = TextStyle(color = colors.onSurface, fontSize = 13.sp)
+    val late = TextStyle(color = colors.error, fontSize = 13.sp)
     val muted = TextStyle(color = colors.onSurfaceVariant, fontSize = 12.sp)
 
-    fun open(action: String?) = actionStartActivity(
+    fun openApp(extra: (Intent) -> Unit = {}) = actionStartActivity(
         Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .apply { if (action != null) putExtra(MainActivity.EXTRA_ACTION, action) },
+            .apply(extra),
     )
+
+    fun openTask(id: String) = openApp {
+        it.data = Uri.parse("ruz://gorev/$id")
+        it.putExtra(MainActivity.EXTRA_OPEN_TASK, id)
+    }
+
+    @Composable
+    fun TaskLine(t: RuzTask, style: TextStyle, trailing: String?) {
+        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            CheckBox(
+                checked = false,
+                onCheckedChange = actionRunCallback<CompleteTaskAction>(actionParametersOf(TaskIdKey to t.id)),
+            )
+            Text(
+                t.title,
+                style = style,
+                maxLines = 1,
+                modifier = GlanceModifier.defaultWeight().clickable(openTask(t.id)),
+            )
+            if (trailing != null) Text(trailing, style = muted, modifier = GlanceModifier.padding(start = 6.dp))
+        }
+    }
 
     Column(
         GlanceModifier.fillMaxSize().background(colors.widgetBackground).cornerRadius(20.dp).padding(12.dp),
     ) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Ruz · Bugün", style = title, modifier = GlanceModifier.defaultWeight().clickable(open(null)))
+            Text("Ruz", style = title, modifier = GlanceModifier.defaultWeight().clickable(openApp()))
             Text(
                 "🎤",
                 style = TextStyle(fontSize = 18.sp),
-                modifier = GlanceModifier.padding(horizontal = 8.dp).clickable(open(MainActivity.ACTION_VOICE)),
+                modifier = GlanceModifier.padding(horizontal = 10.dp).clickable(
+                    actionStartActivity(
+                        Intent(context, QuickVoiceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    ),
+                ),
             )
             Text(
                 " + ",
                 style = TextStyle(color = colors.onPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold),
                 modifier = GlanceModifier.background(colors.primary).cornerRadius(14.dp).padding(horizontal = 6.dp)
-                    .clickable(open(MainActivity.ACTION_CAPTURE)),
+                    .clickable(openApp { it.putExtra(MainActivity.EXTRA_ACTION, MainActivity.ACTION_CAPTURE) }),
             )
         }
         Spacer(GlanceModifier.height(4.dp))
         LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
-            item { Text("Plan", style = section, modifier = GlanceModifier.padding(top = 6.dp)) }
-            if (s.todayItems.isEmpty()) {
-                item { Text("Bugün planlı iş yok", style = muted) }
+            item { Text("Bugün", style = section, modifier = GlanceModifier.padding(top = 6.dp)) }
+            if (s.today.isEmpty() && s.overdue.isEmpty()) {
+                item { Text("Bugün için görev yok", style = muted) }
             }
-            s.todayItems.forEach { i ->
-                item {
-                    CheckBox(
-                        checked = false,
-                        onCheckedChange = actionRunCallback<CompleteItemAction>(actionParametersOf(ItemIdKey to i.id)),
-                        text = (if (i.allDay) "" else timeRangeLabel(i).substringBefore('–') + "  ") + i.text,
-                        style = body,
-                        maxLines = 1,
-                    )
-                }
+            s.overdue.forEach { t ->
+                item { TaskLine(t, late, "gecikti") }
             }
-            if (s.deadlines.isNotEmpty()) {
-                item { Text("Yaklaşan son tarihler", style = section, modifier = GlanceModifier.padding(top = 8.dp)) }
-                s.deadlines.forEach { (i, days) ->
-                    item {
-                        Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp).clickable(open(null))) {
-                            Text("◆ " + i.text, style = body, maxLines = 1, modifier = GlanceModifier.defaultWeight())
-                            Text(
-                                when (days) {
-                                    0 -> "bugün"
-                                    1 -> "yarın"
-                                    else -> "$days gün"
-                                },
-                                style = muted,
-                            )
-                        }
+            s.today.forEach { t ->
+                val time = t.dates.startAt?.takeIf { t.dates.startHasTime }?.let { hhmm(epochToLocal(it).time) }
+                    ?: t.dates.dueAt?.takeIf { t.dates.dueHasTime }?.let { "son " + hhmm(epochToLocal(it).time) }
+                item { TaskLine(t, body, time) }
+            }
+            if (s.upcoming.isNotEmpty()) {
+                item { Text("Yakında", style = section, modifier = GlanceModifier.padding(top = 8.dp)) }
+                s.upcoming.forEach { u ->
+                    val day = when (u.days) {
+                        1 -> "yarın"
+                        else -> "${u.days} gün"
                     }
-                }
-            }
-            if (s.habits.isNotEmpty()) {
-                item { Text("Alışkanlıklar", style = section, modifier = GlanceModifier.padding(top = 8.dp)) }
-                s.habits.forEach { (h, done) ->
-                    item {
-                        CheckBox(
-                            checked = done,
-                            onCheckedChange = actionRunCallback<ToggleHabitAction>(actionParametersOf(HabitIdKey to h.id)),
-                            text = h.name,
-                            style = body,
-                            maxLines = 1,
-                        )
-                    }
+                    item { TaskLine(u.task, body, "$day · " + if (u.isDue) "son tarih" else "başlıyor") }
                 }
             }
         }
     }
 }
 
-/** Widget'ta işe dokununca biter. */
-class CompleteItemAction : ActionCallback {
+/** Widget'ta tike dokununca görev tamamlanır (tekrar ediyorsa sıradaki tekrar eklenir). */
+class CompleteTaskAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val id = parameters[ItemIdKey] ?: return
+        val id = parameters[TaskIdKey] ?: return
         RuzAndroid.deps(context).repository.setDone(id, true)
-        RuzWidget.refresh(context)
-    }
-}
-
-/** Widget'ta alışkanlığın bugünkü işaretini değiştirir. */
-class ToggleHabitAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val id = parameters[HabitIdKey] ?: return
-        val repo = RuzAndroid.deps(context).repository
-        val today = localNow().date
-        val done = repo.habitChecks.first().any { it.habitId == id && it.day == today }
-        repo.setHabitDone(id, today, !done)
         RuzWidget.refresh(context)
     }
 }

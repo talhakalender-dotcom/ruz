@@ -1,53 +1,53 @@
 package com.talha.ruz.data
 
+import com.talha.ruz.gantt.DragHandle
 import com.talha.ruz.gantt.SchedLink
 import com.talha.ruz.gantt.SchedTask
 import com.talha.ruz.gantt.Scheduler
-import com.talha.ruz.gantt.Span
+import com.talha.ruz.tasks.GanttSpan
+import com.talha.ruz.tasks.TaskDates
+import com.talha.ruz.tasks.ganttSpan
+import com.talha.ruz.tasks.withSpan
 import kotlinx.datetime.TimeZone
 
 /**
- * Planda yapılacak bir değişiklik: yazılacak zamanlar, eklenecek/kaldırılacak bağlar
- * ve "Geri al" için eski zamanlar.
+ * Gantt'ta yapılacak bir değişiklik: yazılacak tarihler, eklenecek/kaldırılacak bağlar
+ * ve "Geri al" için eski tarihler.
  */
 class PlanChange(
-    val schedules: Map<String, Schedule>,
-    val previous: Map<String, Schedule>,
+    val dates: Map<String, TaskDates>,
+    val previous: Map<String, TaskDates>,
     val removeLinks: List<RuzLink>,
     val addLink: Pair<String, String>?,
 )
 
-fun RuzItem.schedule(): Schedule = Schedule(startAt, durationMin, allDay)
-
-fun RuzItem.spanOrNull(): Span? = startAt?.let { Span(it, durationMin ?: if (allDay) 1440 else 60) }
+fun RuzTask.ganttSpan(timeZone: TimeZone): GanttSpan? = dates.ganttSpan(timeZone)
 
 /**
- * Kullanıcının elle verdiği zamanları ([overrides]) ve bağ değişikliklerini uygular,
- * zamanlama motoruyla ardılları yerleştirir ve hepsini tek değişiklik olarak döndürür.
+ * Kullanıcının elle verdiği tarihleri ([overrides]) ve bağ değişikliklerini uygular,
+ * zamanlama motoruyla ardılları yerleştirir (ardıl, öncülünün bitişinde başlar) ve hepsini tek değişiklik olarak döndürür.
  */
 fun planChange(
-    items: List<RuzItem>,
+    tasks: List<RuzTask>,
     links: List<RuzLink>,
-    overrides: Map<String, Schedule>,
+    overrides: Map<String, TaskDates>,
     timeZone: TimeZone,
     removeLinks: List<RuzLink> = emptyList(),
     addLink: Pair<String, String>? = null,
 ): PlanChange {
-    val byId = items.associateBy { it.id }
-    val tasks = items.mapNotNull { item ->
-        val s = overrides[item.id] ?: item.schedule()
-        s.startAt?.let { start -> SchedTask(item.id, Span(start, s.durationMin ?: if (s.allDay) 1440 else 60), s.allDay) }
-    }
+    val byId = tasks.associateBy { it.id }
+    val current = tasks.associate { it.id to (overrides[it.id] ?: it.dates) }
+    val sched = current.mapNotNull { (id, d) -> d.ganttSpan(timeZone)?.let { SchedTask(id, it.span, it.allDay) } }
     val removedIds = removeLinks.map { it.id }.toSet()
     val schedLinks = links.filter { it.id !in removedIds }.map { SchedLink(it.predecessorId, it.successorId) } +
         listOfNotNull(addLink?.let { SchedLink(it.first, it.second) })
-    val moved = Scheduler.propagate(tasks, schedLinks, timeZone)
+    val moved = Scheduler.propagate(sched, schedLinks, timeZone)
 
     val result = LinkedHashMap(overrides)
     moved.forEach { (id, span) ->
-        val base = result[id] ?: byId.getValue(id).schedule()
-        result[id] = base.copy(startAt = span.startMs, durationMin = span.durationMin)
+        val base = current.getValue(id)
+        result[id] = base.withSpan(span, DragHandle.Move, timeZone)
     }
-    val previous = result.keys.filter { it in byId }.associateWith { byId.getValue(it).schedule() }
+    val previous = result.keys.filter { it in byId }.associateWith { byId.getValue(it).dates }
     return PlanChange(result, previous, removeLinks, addLink)
 }

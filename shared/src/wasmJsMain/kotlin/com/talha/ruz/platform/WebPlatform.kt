@@ -1,22 +1,18 @@
 package com.talha.ruz.platform
 
 import androidx.compose.runtime.Composable
-import com.talha.ruz.ai.NoAiEngine
 import com.talha.ruz.data.sampleRepository
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 
-/** Tarayıcı deneme sürümü: örnek verilerle bellekte çalışır, Nano ve mikrofon yok. */
+/** Tarayıcı deneme sürümü: örnek verilerle bellekte çalışır, mikrofon ve bildirim yok. */
 fun createWebDeps(appVersion: String): RuzDeps {
     val tz = TimeZone.currentSystemDefault()
     val today = Clock.System.now().toLocalDateTime(tz).date
     return RuzDeps(
         repository = sampleRepository(today, tz),
-        ai = NoAiEngine(),
-        platform = object : PlatformActions {
-            override fun share(text: String) = Unit
-        },
+        platform = object : PlatformActions {},
         appVersion = appVersion,
         isPreview = true,
     )

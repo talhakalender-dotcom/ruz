@@ -1,65 +1,52 @@
 package com.talha.ruz.data
 
+import com.talha.ruz.recur.Recurrence
+import com.talha.ruz.tasks.TaskDates
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
-/** Arayüzün gördüğü kategori. Veritabanı sınıflarından bağımsızdır. */
-data class RuzCategory(
+/** Görev listesi (bir sekme). [isQuick]: "Hızlı notlar", silinemez. */
+data class RuzList(
     val id: String,
     val name: String,
-    /** ARGB renk. */
-    val color: Long,
     val order: Double,
+    val isQuick: Boolean = false,
+    /** Liste "Tarih"e göre mi sıralı (yoksa "Benim sıram"). */
+    val sortByDate: Boolean = false,
+    val createdAt: Long = 0,
+    val deletedAt: Long? = null,
 )
 
-/** Aklına gelen her şey: iş, alışveriş, fikir, ödeme... */
-data class RuzItem(
+/** Bir görev. [parentId] doluysa alt görevdir (tek kademe). */
+data class RuzTask(
     val id: String,
-    val text: String,
-    val note: String,
-    /** null ise Gelen kutusunda. */
-    val categoryId: String?,
-    val done: Boolean,
-    val doneAt: Long?,
-    /** Gantt'taki başlangıç (epoch ms). null ise planlanmamış. */
-    val startAt: Long?,
-    val durationMin: Int?,
-    /** Gün belli, saat yok: Gantt'ta tam gün çubuğu. */
-    val allDay: Boolean,
-    val isMilestone: Boolean,
-    val reminderMinBefore: Int?,
-    val order: Double,
-    val createdAt: Long,
-    /** Tekrar eden bir serinin tekrarıysa serinin kimliği. */
-    val seriesId: String? = null,
-    /** Harcama/ödeme tutarı (kuruş). */
-    val amountKurus: Long? = null,
+    val listId: String,
+    val parentId: String? = null,
+    val title: String,
+    val notes: String = "",
+    val starred: Boolean = false,
+    val done: Boolean = false,
+    val doneAt: Long? = null,
+    val dates: TaskDates = TaskDates(),
+    val order: Double = 0.0,
+    /** Alt görevleri gizli (listede tek satır). */
+    val collapsed: Boolean = false,
+    /** Hatırlatma: null = varsayılan (15 dk önce / saatsizse o sabah 09:00), -1 = kapalı, diğerleri dakika. */
+    val reminderMinBefore: Int? = null,
+    val repeat: Recurrence? = null,
+    val createdAt: Long = 0,
+    val updatedAt: Long = 0,
+    val deletedAt: Long? = null,
 ) {
-    val isScheduled: Boolean get() = startAt != null
-    val inInbox: Boolean get() = categoryId == null
+    val isSubtask: Boolean get() = parentId != null
+    val hasDates: Boolean get() = !dates.isEmpty
 }
 
-data class RuzLink(val id: String, val predecessorId: String, val successorId: String)
-
-/** Kategoriler için seçilebilir renkler. */
-val CategoryPalette: List<Long> = listOf(
-    0xFF1E5A6B, // petrol
-    0xFFB7791F, // amber
-    0xFF4E7D3A, // zeytin
-    0xFF8E4A8C, // mor
-    0xFFC0533A, // kiremit
-    0xFF3F62A8, // lacivert
-    0xFF6D6A63, // taş grisi
-    0xFF2E8C7E, // camgöbeği
-)
-
-/** İlk açılışta gelen örnek kategoriler. Hepsi silinebilir. */
-val DefaultCategories: List<Pair<String, Long>> = listOf(
-    "Genel" to CategoryPalette[6],
-    "İş" to CategoryPalette[0],
-    "Alışveriş" to CategoryPalette[2],
-    "Fikirler" to CategoryPalette[1],
-    "Ödemeler" to CategoryPalette[4],
+data class RuzLink(
+    val id: String,
+    val predecessorId: String,
+    val successorId: String,
+    val deletedAt: Long? = null,
 )
 
 internal fun newId(): String = Uuid.random().toString()

@@ -54,11 +54,10 @@ kotlin {
             implementation(libs.sqldelight.android.driver)
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.core.ktx)
-            // Telefonun sistemindeki Gemini Nano (AICore). Model uygulamaya gömülmez.
-            implementation(libs.mlkit.genai.prompt)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutines.test)
         }
     }
 }

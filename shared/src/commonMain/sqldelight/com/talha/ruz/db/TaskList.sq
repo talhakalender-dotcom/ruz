@@ -1,0 +1,19 @@
+-- Görev listeleri (sekmeler). "Hızlı notlar" (is_quick) silinemez; widget'tan sesle eklenenler oraya düşer.
+-- Silme yumuşaktır (deleted_at) ki "Geri al" çalışsın.
+-- Şema değişince migrations/ altına yeni bir .sqm eklenir; telefondaki veriler korunur.
+CREATE TABLE task_list (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    sort_order REAL NOT NULL,
+    is_quick INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
+    sort_by_date INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
+);
+
+selectAll:
+SELECT * FROM task_list;
+
+upsert:
+INSERT OR REPLACE INTO task_list VALUES ?;

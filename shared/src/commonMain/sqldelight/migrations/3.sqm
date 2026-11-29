@@ -1,3 +1,0 @@
--- Sürüm 3 → 4: harcama tutarı (kuruş).
-ALTER TABLE item ADD COLUMN amount_kurus INTEGER;
-ALTER TABLE series ADD COLUMN amount_kurus INTEGER;

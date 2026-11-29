@@ -1,12 +1,10 @@
 package com.talha.ruz.platform
 
 import android.content.Context
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
-import com.talha.ruz.ai.NanoAiEngine
-import com.talha.ruz.data.SqlRuzRepository
+import com.talha.ruz.data.SqlTaskRepository
 import com.talha.ruz.db.RuzDatabase
 import com.talha.ruz.reminders.Reminders
 import kotlinx.coroutines.CoroutineScope
@@ -26,13 +24,14 @@ object RuzAndroid {
         }
 
     private fun build(app: Context, appVersion: String): RuzDeps {
-        val driver = AndroidSqliteDriver(RuzDatabase.Schema, app, "ruz.db")
-        val repository = SqlRuzRepository(RuzDatabase(driver), Dispatchers.IO)
+        // Eski (gelen kutusu/kategori) sürümün deneme veritabanı artık kullanılmıyor.
+        if (app.getDatabasePath("ruz.db").exists()) app.deleteDatabase("ruz.db")
+        val driver = AndroidSqliteDriver(RuzDatabase.Schema, app, "ruz-gorevler.db")
+        val repository = SqlTaskRepository(RuzDatabase(driver), Dispatchers.IO)
         Reminders.start(app, repository, CoroutineScope(SupervisorJob() + Dispatchers.Default))
         return RuzDeps(
             repository = repository,
-            ai = NanoAiEngine(),
-            platform = AndroidPlatformActions(app),
+            platform = AndroidPlatformActions,
             appVersion = appVersion,
         )
     }
@@ -40,16 +39,7 @@ object RuzAndroid {
 
 fun createRuzDeps(context: Context, appVersion: String): RuzDeps = RuzAndroid.deps(context, appVersion)
 
-private class AndroidPlatformActions(private val context: Context) : PlatformActions {
-    override fun share(text: String) {
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, text)
-        }
-        val chooser = Intent.createChooser(send, "Paylaş").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(chooser)
-    }
-
+private object AndroidPlatformActions : PlatformActions {
     override val remindersSupported: Boolean get() = true
 }
 
