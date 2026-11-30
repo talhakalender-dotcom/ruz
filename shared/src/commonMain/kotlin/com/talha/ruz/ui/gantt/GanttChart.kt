@@ -245,6 +245,8 @@ fun GanttChart(
                 }
             }
         }
+        // Dokunma işleyicisi uzun yaşar; satırları her seferinde buradan güncel okur.
+        val rowsNow = rememberUpdatedState(rows)
         val contentH = rows.lastOrNull()?.let { it.top + it.height } ?: 0f
         val maxScroll = max(0f, contentH - (viewportH - headerH) + px(72f))
         if (scrollY > maxScroll) scrollY = maxScroll
@@ -274,7 +276,7 @@ fun GanttChart(
         /** Seçili çubuğun noktaları (çizim ve dokunma için). Kısa çubukta uçtaki noktalar dışa açılır. */
         fun dotsOf(span: (GanttBar) -> Span): Pair<GanttBar, List<Pair<DragHandle, Offset>>>? {
             val id = selectedId ?: return null
-            val row = rows.firstOrNull { it is GanttRow.Line && it.task.id == id } as? GanttRow.Line ?: return null
+            val row = rowsNow.value.firstOrNull { it is GanttRow.Line && it.task.id == id } as? GanttRow.Line ?: return null
             val bar = row.bars.firstOrNull { !it.ghost } ?: return null
             if (bar.task.done) return null
             val (x0, x1) = barRect(bar, span(bar))
@@ -302,7 +304,7 @@ fun GanttChart(
                 }
             }
             val y = p.y - headerH + scrollY
-            val row = rows.firstOrNull { y >= it.top && y < it.top + it.height } ?: return null
+            val row = rowsNow.value.firstOrNull { y >= it.top && y < it.top + it.height } ?: return null
             return when (row) {
                 is GanttRow.Group -> Hit.Toggle(row.key)
                 is GanttRow.Line -> {
@@ -332,7 +334,7 @@ fun GanttChart(
         fun targetAt(p: Offset, exceptId: String?): RuzTask? {
             if (p.y < headerH || p.x < labelW) return null
             val y = p.y - headerH + scrollY
-            val row = rows.firstOrNull { y >= it.top && y < it.top + it.height } as? GanttRow.Line ?: return null
+            val row = rowsNow.value.firstOrNull { y >= it.top && y < it.top + it.height } as? GanttRow.Line ?: return null
             val (bar, rect) = barAt(row, p.x, px(8f), exceptId) ?: return null
             return if (p.x <= rect.second + px(8f)) bar.task else null
         }

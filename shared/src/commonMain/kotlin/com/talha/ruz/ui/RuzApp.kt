@@ -68,6 +68,7 @@ import com.talha.ruz.ui.icons.RuzIcons
 import com.talha.ruz.ui.tasks.NewTaskSheet
 import com.talha.ruz.ui.tasks.TaskListPage
 import com.talha.ruz.ui.theme.RuzTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 
@@ -151,9 +152,12 @@ private fun MainScreen(deps: RuzDeps, launchAction: LaunchAction?) {
     /** Gantt'ta çubuk sürüklendi: tarihleri yaz, ardılları kaydır. Elle taşınan bağlı görevin bağı kalkar. */
     fun reschedule(t: RuzTask, span: Span, handle: DragHandle) {
         val newDates = t.dates.withSpan(span, handle, tz)
-        val incoming = if (handle != DragHandle.End) links.filter { it.successorId == t.id } else emptyList()
-        val change = planChange(tasks, links, mapOf(t.id to newDates), tz, removeLinks = incoming)
         scope.launch {
+            // Güncel görev ve bağlar (ekrandaki kopya eski kalmış olabilir).
+            val tasks = repo.tasks.first()
+            val links = repo.links.first()
+            val incoming = if (handle != DragHandle.End) links.filter { it.successorId == t.id } else emptyList()
+            val change = planChange(tasks, links, mapOf(t.id to newDates), tz, removeLinks = incoming)
             change.removeLinks.forEach { repo.deleteLink(it.id) }
             repo.setDates(change.dates)
             val moved = change.dates.size - 1
@@ -180,13 +184,15 @@ private fun MainScreen(deps: RuzDeps, launchAction: LaunchAction?) {
 
     /** Gantt'ta çubuk başka çubuğun üstüne bırakıldı: [after] bitince [t] başlar. */
     fun link(t: RuzTask, after: RuzTask) {
-        val sched = links.map { SchedLink(it.predecessorId, it.successorId) }
-        if (Scheduler.createsCycle(sched, after.id, t.id)) {
-            notify("Bu bağ döngü oluşturur, kurulmadı.")
-            return
-        }
-        val change = planChange(tasks, links, emptyMap(), tz, addLink = after.id to t.id)
         scope.launch {
+            val tasks = repo.tasks.first()
+            val links = repo.links.first()
+            val sched = links.map { SchedLink(it.predecessorId, it.successorId) }
+            if (Scheduler.createsCycle(sched, after.id, t.id)) {
+                notify("Bu bağ döngü oluşturur, kurulmadı.")
+                return@launch
+            }
+            val change = planChange(tasks, links, emptyMap(), tz, addLink = after.id to t.id)
             val linkId = repo.addLink(after.id, t.id)
             repo.setDates(change.dates)
             notify("${t.title}, ${after.title} bitince başlar") {
