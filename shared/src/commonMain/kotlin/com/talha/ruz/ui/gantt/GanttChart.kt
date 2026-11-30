@@ -627,7 +627,7 @@ fun GanttChart(
                         style = Stroke(width = px(2f)),
                     )
                     dots.forEach { (_, o) ->
-                        drawCircle(colors.surface, radius = dotR, center = o)
+                        drawCircle(Color.White, radius = dotR, center = o)
                         drawCircle(colors.primary, radius = dotR, center = o, style = Stroke(width = px(2.5f)))
                     }
                 }
