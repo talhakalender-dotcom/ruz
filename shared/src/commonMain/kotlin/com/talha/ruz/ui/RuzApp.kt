@@ -273,9 +273,9 @@ private fun MainScreen(deps: RuzDeps, launchAction: LaunchAction?) {
                                 links = links,
                                 now = now,
                                 onOpen = { detailId = it.id },
-                                onReschedule = ::reschedule,
-                                onLink = ::link,
-                                onPlace = ::place,
+                                onReschedule = { t, span, h -> reschedule(t, span, h) },
+                                onLink = { t, after -> link(t, after) },
+                                onPlace = { t, at, timed -> place(t, at, timed) },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else {

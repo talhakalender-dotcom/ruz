@@ -340,8 +340,9 @@ fun GanttChart(
         val minCell = px(14f)
 
         val geo by rememberUpdatedState(Geo(labelW, timelineW, maxScroll, minPpm, maxPpm))
-        val latestHit by rememberUpdatedState(::hitTest)
-        val latestTarget by rememberUpdatedState(::targetAt)
+        // Lambda (fonksiyon referansı değil): yerel fonksiyon referansları eşit sayılıp eski satırlarda kalıyordu.
+        val latestHit by rememberUpdatedState<(Offset) -> Hit?>({ p -> hitTest(p) })
+        val latestTarget by rememberUpdatedState<(Offset, String?) -> RuzTask?>({ p, except -> targetAt(p, except) })
         val latestOpen by rememberUpdatedState(onOpen)
         val latestReschedule by rememberUpdatedState(onReschedule)
         val latestLink by rememberUpdatedState(onLink)
