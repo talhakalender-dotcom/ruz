@@ -2,7 +2,6 @@ package com.talha.ruz.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -246,15 +245,10 @@ private fun MainScreen(deps: RuzDeps, launchAction: LaunchAction?) {
                     val target = keys.indexOf(current).coerceAtLeast(0)
                     val pager = rememberPagerState(initialPage = target) { keys.size }
                     val latestKeys by rememberUpdatedState(keys)
-                    val dragged by pager.interactionSource.collectIsDraggedAsState()
-                    var swiped by remember { mutableStateOf(false) }
-                    LaunchedEffect(dragged) { if (dragged) swiped = true }
+                    // Her kaydırma bitince (parmakla ya da yarıda kesilen geçişle) seçili sekme durulan sayfaya eşitlenir.
                     LaunchedEffect(pager) {
-                        snapshotFlow { pager.settledPage }.collect { page ->
-                            if (swiped) {
-                                swiped = false
-                                latestKeys.getOrNull(page)?.let { selected = it }
-                            }
+                        snapshotFlow { pager.isScrollInProgress }.collect { moving ->
+                            if (!moving) latestKeys.getOrNull(pager.currentPage)?.let { selected = it }
                         }
                     }
                     LaunchedEffect(target) {
