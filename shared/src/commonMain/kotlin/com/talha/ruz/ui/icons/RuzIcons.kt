@@ -80,6 +80,17 @@ object RuzIcons {
         )
     }
 
+    /** Uygulama simgesi (ad yazısı yerine): kademeli üç Gantt çubuğu, mavi-sarı-mavi. Renkli; tint verilmez. */
+    val Logo: ImageVector by lazy {
+        val blue = SolidColor(Color(0xFF1A73E8))
+        val amber = SolidColor(Color(0xFFF2B544))
+        ImageVector.Builder(name = "Logo", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+            .addPath(pathData = addPathNodes("M4,3.5h8a2.25,2.25 0,0 1,0 4.5h-8a2.25,2.25 0,0 1,0 -4.5z"), fill = blue)
+            .addPath(pathData = addPathNodes("M9,9.75h10.5a2.25,2.25 0,0 1,0 4.5h-10.5a2.25,2.25 0,0 1,0 -4.5z"), fill = amber)
+            .addPath(pathData = addPathNodes("M14,16h3.5a2.25,2.25 0,0 1,0 4.5h-3.5a2.25,2.25 0,0 1,0 -4.5z"), fill = blue)
+            .build()
+    }
+
     private fun icon(name: String, path: String): ImageVector =
         ImageVector.Builder(
             name = name,

@@ -44,7 +44,7 @@ class QuickAddActivity : ComponentActivity() {
                         today = localNow().date,
                         onSave = { n ->
                             scope.launch {
-                                repo.addTask(n.listId, n.title, notes = n.notes, starred = n.starred, dates = n.dates)
+                                repo.addTask(n.listId, n.title, notes = n.notes, dates = n.dates)
                                 val name = lists.firstOrNull { it.id == n.listId }?.name ?: ""
                                 Toast.makeText(applicationContext, "\"$name\" listesine eklendi", Toast.LENGTH_SHORT).show()
                                 finish()

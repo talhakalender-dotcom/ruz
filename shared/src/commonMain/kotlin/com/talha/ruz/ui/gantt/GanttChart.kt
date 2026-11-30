@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
@@ -117,23 +118,28 @@ private sealed interface GanttRow {
 
 private sealed interface Hit {
     data class Bar(val bar: GanttBar, val handle: DragHandle) : Hit
+    /** Seçili çubuğun noktası: sol (başlangıç), orta (taşı), sağ (bitiş). Basılı tutmadan sürüklenir. */
+    data class Dot(val bar: GanttBar, val handle: DragHandle) : Hit
+    /** Tarihi olmayan görevin boş zaman alanı: basılı tutulan güne tarih verilir. */
+    data class Empty(val task: RuzTask) : Hit
     data class Open(val task: RuzTask) : Hit
     data class Toggle(val key: String) : Hit
 }
 
 /** Hareket işleyicisinin her zaman güncel ölçüleri görmesi için. */
-private data class Geo(val labelW: Float, val maxScroll: Float, val minPpm: Float, val maxPpm: Float)
+private data class Geo(val labelW: Float, val timelineW: Float, val maxScroll: Float, val minPpm: Float, val maxPpm: Float)
 
 /** Sürüklenen çubuk: önizleme zamanı ve (başka çubuğun üstündeyse) bağlanacağı görev. */
 private data class DragPreview(val taskId: String, val handle: DragHandle, val span: Span, val linkTarget: RuzTask? = null)
 
 /**
  * Gantt şeması. Satırlar liste → üst görev → alt görev; liste başlığına ve üst görevin okuna dokununca kapanır.
- * Yalnızca tarih/saat ya da son tarihi olan görevler görünür.
+ * Tarihi olmayan (açık) görevler de boş satır olarak görünür; satırında bir güne basılı tutunca o güne yerleşir.
  * - Tek parmak: kaydırma. İki parmak: yakınlaştırma (15 dk ↔ haftalar).
- * - Çubuğu basılı tut, sonra sürükle: taşı. Uçlarını basılı tutup çek: başlangıç/son tarih.
+ * - Çubuğu basılı tut: seçilir, solunda/ortasında/sağında noktalar belirir. Parmağı kaldırmadan sürüklersen taşınır.
+ * - Seçili çubuğun noktalarını sürükle: sol baş tarihini, sağ bitişi değiştirir, orta taşır.
  * - Çubuğu başka bir çubuğun üstüne bırak: onun arkasına bağlanır (o bitince başlar).
- * - Çubuğa ya da ada dokun: görev detayı.
+ * - Çubuğa ya da ada dokun: görev detayı. Boş yere dokunmak seçimi kaldırır.
  * - Fare: tekerlek dikey, Shift+tekerlek yatay kaydırır, Ctrl+tekerlek yakınlaştırır.
  */
 @Composable
@@ -145,6 +151,7 @@ fun GanttChart(
     onOpen: (RuzTask) -> Unit,
     onReschedule: (task: RuzTask, span: Span, handle: DragHandle) -> Unit,
     onLink: (task: RuzTask, after: RuzTask) -> Unit,
+    onPlace: (task: RuzTask, startMs: Long, hasTime: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tz = remember { TimeZone.currentSystemDefault() }
@@ -180,6 +187,8 @@ fun GanttChart(
         var scrollY by remember { mutableFloatStateOf(0f) }
         var collapsed by remember { mutableStateOf(emptySet<String>()) }
         var drag by remember { mutableStateOf<DragPreview?>(null) }
+        /** Noktaları gösterilen (seçili) görev. */
+        var selectedId by remember { mutableStateOf<String?>(null) }
 
         // ---- satırlar ----
         val viewEndMs = scale.time(timelineW).toLong() + DAY_MS
@@ -201,20 +210,21 @@ fun GanttChart(
                 val kids = inList.filter { it.parentId != null && it.parentId in ids }.groupBy { it.parentId!! }
                 val tops = inList.filter { it.parentId == null || it.parentId !in ids }
                     .sortedWith(compareBy({ it.order }, { it.createdAt }))
-                val units = tops.mapNotNull { top ->
-                    val ownBars = barsOf(top)
-                    val datedKids = kids[top.id].orEmpty()
-                        .mapNotNull { k -> barsOf(k).takeIf { it.isNotEmpty() }?.let { k to it } }
-                        .sortedWith(compareBy({ it.second.first().span.startMs }, { it.first.order }))
-                    if (ownBars.isEmpty() && datedKids.isEmpty()) null else Triple(top, ownBars, datedKids)
+                // Tamamlanmış ve tarihi olmayan görevler gösterilmez; tarihsiz açık görevler boş satırdır.
+                fun shown(t: RuzTask) = !t.done || t.ganttSpan(tz) != null
+                val order = compareBy<RuzTask>({ it.order }, { it.createdAt })
+                val units = tops.filter(::shown).map { top ->
+                    val kidRows = kids[top.id].orEmpty().filter(::shown).sortedWith(order).map { k -> k to barsOf(k) }
+                    Triple(top, barsOf(top), kidRows)
                 }
                 if (units.isEmpty()) return@forEach
                 val groupCollapsed = list.id in collapsed
-                val count = units.sumOf { (_, own, k) -> (if (own.isEmpty()) 0 else 1) + k.size }
+                val count = units.sumOf { (_, _, k) -> 1 + k.size }
                 add(GanttRow.Group(list.id, list.name, count, groupCollapsed, y, groupH))
                 y += groupH
                 if (groupCollapsed) return@forEach
-                units.forEach { (top, ownBars, datedKids) ->
+                units.forEach { (top, ownBars, kidRows) ->
+                    val datedKids = kidRows.filter { it.second.isNotEmpty() }
                     val summary = if (ownBars.isEmpty() && datedKids.isNotEmpty()) {
                         val spans = datedKids.map { it.second.first().span }
                         val a = spans.minOf { it.startMs }
@@ -224,10 +234,10 @@ fun GanttChart(
                         null
                     }
                     val topCollapsed = top.id in collapsed
-                    add(GanttRow.Line(top, ownBars, summary, 0, datedKids.isNotEmpty(), topCollapsed, y, rowH))
+                    add(GanttRow.Line(top, ownBars, summary, 0, kidRows.isNotEmpty(), topCollapsed, y, rowH))
                     y += rowH
                     if (!topCollapsed) {
-                        datedKids.forEach { (k, bars) ->
+                        kidRows.forEach { (k, bars) ->
                             add(GanttRow.Line(k, bars, null, 1, false, false, y, rowH))
                             y += rowH
                         }
@@ -258,8 +268,39 @@ fun GanttChart(
                 ?: candidates.minByOrNull { (_, r) -> min(abs(x - r.first), abs(x - r.second)) }
         }
 
+        val dotR = px(7f)
+        val dotTouch = px(24f)
+
+        /** Seçili çubuğun noktaları (çizim ve dokunma için). Kısa çubukta uçtaki noktalar dışa açılır. */
+        fun dotsOf(span: (GanttBar) -> Span): Pair<GanttBar, List<Pair<DragHandle, Offset>>>? {
+            val id = selectedId ?: return null
+            val row = rows.firstOrNull { it is GanttRow.Line && it.task.id == id } as? GanttRow.Line ?: return null
+            val bar = row.bars.firstOrNull { !it.ghost } ?: return null
+            if (bar.task.done) return null
+            val (x0, x1) = barRect(bar, span(bar))
+            val cy = headerH + row.top - scrollY + row.height / 2f
+            val cx = (x0 + x1) / 2f
+            val dots = if (bar.gs.milestone) {
+                listOf(DragHandle.Start to Offset(min(x0 - px(6f), cx - dotTouch * 1.5f), cy), DragHandle.Move to Offset(cx, cy))
+            } else {
+                listOf(
+                    DragHandle.Start to Offset(min(x0, cx - dotTouch * 1.5f), cy),
+                    DragHandle.Move to Offset(cx, cy),
+                    DragHandle.End to Offset(max(x1, cx + dotTouch * 1.5f), cy),
+                )
+            }
+            return bar to dots
+        }
+
         fun hitTest(p: Offset): Hit? {
             if (p.y < headerH) return null
+            if (p.x >= labelW) {
+                dotsOf { it.span }?.let { (bar, dots) ->
+                    dots.filter { (_, o) -> (o - p).getDistance() <= dotTouch }
+                        .minByOrNull { (_, o) -> (o - p).getDistance() }
+                        ?.let { (h, _) -> return Hit.Dot(bar, h) }
+                }
+            }
             val y = p.y - headerH + scrollY
             val row = rows.firstOrNull { y >= it.top && y < it.top + it.height } ?: return null
             return when (row) {
@@ -277,17 +318,12 @@ fun GanttChart(
                             return Hit.Open(row.task)
                         }
                         val ghost = row.bars.firstOrNull { g -> g.ghost && barRect(g, g.span).let { r -> p.x >= r.first && p.x <= r.second } }
-                        return ghost?.let { Hit.Open(it.task) }
+                        if (ghost != null) return Hit.Open(ghost.task)
+                        // Kendi tarihi olmayan görev: basılı tutulan güne yerleşir.
+                        return if (row.bars.isEmpty() && !row.task.done) Hit.Empty(row.task) else null
                     }
                     val (bar, rect) = found
-                    val (x0, x1) = rect
-                    when {
-                        bar.gs.milestone -> Hit.Bar(bar, DragHandle.Move)
-                        p.x > x1 - handleW / 2f -> Hit.Bar(bar, DragHandle.End)
-                        x1 - x0 >= handleW * 3 && p.x < x0 + handleW / 2f -> Hit.Bar(bar, DragHandle.Start)
-                        p.x <= x1 -> Hit.Bar(bar, DragHandle.Move)
-                        else -> null
-                    }
+                    if (p.x <= rect.second + handleW / 2f) Hit.Bar(bar, DragHandle.Move) else null
                 }
             }
         }
@@ -303,19 +339,31 @@ fun GanttChart(
 
         val minCell = px(14f)
 
-        val geo by rememberUpdatedState(Geo(labelW, maxScroll, minPpm, maxPpm))
+        val geo by rememberUpdatedState(Geo(labelW, timelineW, maxScroll, minPpm, maxPpm))
         val latestHit by rememberUpdatedState(::hitTest)
         val latestTarget by rememberUpdatedState(::targetAt)
         val latestOpen by rememberUpdatedState(onOpen)
         val latestReschedule by rememberUpdatedState(onReschedule)
         val latestLink by rememberUpdatedState(onLink)
+        val latestPlace by rememberUpdatedState(onPlace)
+
+        /** Tarihsiz görevi basılan yere koy: gün görünümünde o gün, saat görünümünde o saat (1 saatlik). */
+        fun placeAt(task: RuzTask, x: Float) {
+            val t = scale.time(x - geo.labelW).toLong()
+            if (scale.pxPerMin * 1440 >= geo.timelineW * 0.6f) {
+                latestPlace(task, snapToStep(t - 30 * 60_000L, 60, tz), true)
+            } else {
+                latestPlace(task, localDayStart(t, tz), false)
+            }
+        }
 
         fun onTap(hit: Hit?) {
+            if (hit !is Hit.Dot && hit !is Hit.Toggle) selectedId = null
             when (hit) {
                 is Hit.Toggle -> collapsed = if (hit.key in collapsed) collapsed - hit.key else collapsed + hit.key
                 is Hit.Open -> latestOpen(hit.task)
                 is Hit.Bar -> latestOpen(hit.bar.task)
-                null -> Unit
+                is Hit.Dot, is Hit.Empty, null -> Unit
             }
         }
 
@@ -334,32 +382,61 @@ fun GanttChart(
                         var moved = Offset.Zero
                         // 0: karar yok, 1: kaydır/yakınlaştır, 2: çubuğu sürükle
                         var mode = 0
-                        val barHit = hit as? Hit.Bar
-                        if (barHit != null) {
-                            val r = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                                var outcome = 0
-                                while (outcome == 0) {
-                                    val e = awaitPointerEvent()
-                                    val c = e.changes.firstOrNull { it.id == down.id }
-                                    outcome = when {
-                                        e.changes.count { it.pressed } > 1 -> 1
-                                        c == null || !c.pressed -> 3
-                                        else -> {
-                                            moved += c.positionChange()
-                                            if (moved.getDistance() > slop) 1 else 0
+                        var dragBar: GanttBar? = null
+                        var handle = DragHandle.Move
+                        // Grafiğin içindeki hareketler sayfa (sekme) kaydırmasına gitmesin.
+                        fun claim(e: PointerEvent) = e.changes.forEach { if (it.positionChanged()) it.consume() }
+                        when (hit) {
+                            is Hit.Dot -> {
+                                mode = 2
+                                dragBar = hit.bar
+                                handle = hit.handle
+                            }
+                            is Hit.Bar, is Hit.Empty -> {
+                                val r = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                    var outcome = 0
+                                    while (outcome == 0) {
+                                        val e = awaitPointerEvent()
+                                        val c = e.changes.firstOrNull { it.id == down.id }
+                                        outcome = when {
+                                            e.changes.count { it.pressed } > 1 -> 1
+                                            c == null || !c.pressed -> 3
+                                            else -> {
+                                                moved += c.positionChange()
+                                                claim(e)
+                                                if (moved.getDistance() > slop) 1 else 0
+                                            }
                                         }
                                     }
+                                    outcome
                                 }
-                                outcome
-                            }
-                            when (r) {
-                                null -> mode = 2
-                                3 -> {
-                                    onTap(hit)
-                                    return@awaitEachGesture
+                                when (r) {
+                                    null -> {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        if (hit is Hit.Bar) {
+                                            // Seçilir (noktalar belirir); parmak kalkmadan sürüklenirse taşınır.
+                                            selectedId = hit.bar.task.id
+                                            mode = 2
+                                            dragBar = hit.bar
+                                        } else {
+                                            selectedId = null
+                                            placeAt((hit as Hit.Empty).task, down.position.x)
+                                            while (true) {
+                                                val e = awaitPointerEvent()
+                                                e.changes.forEach { it.consume() }
+                                                if (e.changes.none { it.pressed }) break
+                                            }
+                                            return@awaitEachGesture
+                                        }
+                                    }
+                                    3 -> {
+                                        onTap(hit)
+                                        return@awaitEachGesture
+                                    }
+                                    else -> mode = 1
                                 }
-                                else -> mode = 1
                             }
+                            else -> Unit
                         }
                         while (mode == 0) {
                             val e = awaitPointerEvent()
@@ -372,6 +449,7 @@ fun GanttChart(
                                 }
                                 else -> {
                                     moved += c.positionChange()
+                                    claim(e)
                                     if (moved.getDistance() > slop) mode = 1
                                 }
                             }
@@ -388,27 +466,26 @@ fun GanttChart(
                                 }
                                 scale = scale.pan(pan.x)
                                 scrollY = (scrollY - pan.y).coerceIn(0f, geo.maxScroll)
-                                e.changes.forEach { if (it.positionChanged()) it.consume() }
+                                claim(e)
                             }
                         } else {
-                            val bh = barHit!!
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            val original = bh.bar.span
+                            val bar = dragBar!!
+                            val original = bar.span
                             var dx = 0f
-                            drag = DragPreview(bh.bar.task.id, bh.handle, original)
+                            drag = DragPreview(bar.task.id, handle, original)
                             while (true) {
                                 val e = awaitPointerEvent()
                                 val c = e.changes.firstOrNull { it.id == down.id }
                                 if (c == null || !c.pressed) break
                                 dx += c.positionChange().x
                                 c.consume()
-                                val target = if (bh.handle == DragHandle.Move) latestTarget(c.position, bh.bar.task.id) else null
+                                val target = if (handle == DragHandle.Move) latestTarget(c.position, bar.task.id) else null
                                 drag = if (target != null) {
-                                    DragPreview(bh.bar.task.id, bh.handle, original, target)
+                                    DragPreview(bar.task.id, handle, original, target)
                                 } else {
-                                    val step = if (bh.bar.gs.allDay) 1440 else snapStepMinutes(scale.pxPerMin, minCell)
+                                    val step = if (bar.gs.allDay) 1440 else snapStepMinutes(scale.pxPerMin, minCell)
                                     val deltaMs = dx / scale.pxPerMin * 60_000.0
-                                    DragPreview(bh.bar.task.id, bh.handle, applyDrag(original, bh.handle, deltaMs, step, tz))
+                                    DragPreview(bar.task.id, handle, applyDrag(original, handle, deltaMs, step, tz))
                                 }
                             }
                             val final = drag
@@ -416,8 +493,8 @@ fun GanttChart(
                             val linkTo = final?.linkTarget
                             when {
                                 final == null -> Unit
-                                linkTo != null -> latestLink(bh.bar.task, linkTo)
-                                final.span != original -> latestReschedule(bh.bar.task, final.span, bh.handle)
+                                linkTo != null -> latestLink(bar.task, linkTo)
+                                final.span != original -> latestReschedule(bar.task, final.span, handle)
                             }
                         }
                     }
@@ -494,6 +571,13 @@ fun GanttChart(
                                     drawSummary(ctx, labelW + s.x(sum.startMs), labelW + s.x(sum.endMs), top + row.height / 2f, barColor)
                                 }
                             }
+                            if (row.bars.isEmpty() && row.summary == null && !row.task.done) {
+                                val hint = measurer.measure(
+                                    "basılı tut → tarih ver",
+                                    TextStyle(fontSize = 11.sp, color = colors.onSurfaceVariant.copy(alpha = 0.45f)),
+                                )
+                                drawText(hint, topLeft = Offset(labelW + px(10f), top + (row.height - hint.size.height) / 2f))
+                            }
                             row.bars.forEachIndexed { index, bar ->
                                 val preview = drag?.takeIf { !bar.ghost && it.taskId == bar.task.id }
                                 val (x0, x1) = barRect(bar, spanFor(bar))
@@ -521,6 +605,27 @@ fun GanttChart(
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // ---- seçili çubuğun noktaları ----
+            dotsOf(::spanFor)?.let { (bar, dots) ->
+                clipRect(left = labelW, top = headerH) {
+                    val row = rows.first { it is GanttRow.Line && it.task.id == bar.task.id }
+                    val (x0, x1) = barRect(bar, spanFor(bar))
+                    val top = headerH + row.top - scrollY + (row.height - barH) / 2f
+                    val pad = px(3f)
+                    drawRoundRect(
+                        colors.primary,
+                        topLeft = Offset(x0 - pad, top - pad),
+                        size = Size(x1 - x0 + pad * 2, barH + pad * 2),
+                        cornerRadius = CornerRadius(px(8f)),
+                        style = Stroke(width = px(2f)),
+                    )
+                    dots.forEach { (_, o) ->
+                        drawCircle(colors.surface, radius = dotR, center = o)
+                        drawCircle(colors.primary, radius = dotR, center = o, style = Stroke(width = px(2.5f)))
                     }
                 }
             }
@@ -567,7 +672,7 @@ fun GanttChart(
 
             if (rows.isEmpty()) {
                 val msg = measurer.measure(
-                    "Henüz tarihli görev yok. Bir görevin detayında \"Tarih/saat\" ya da \"Son tarih\" eklediğinde burada çubuk olarak görünür.",
+                    "Henüz görev yok. Listelere eklediğin görevler burada satır olarak görünür; satırında bir güne basılı tutarak tarih verebilirsin.",
                     TextStyle(fontSize = 14.sp, color = colors.onSurfaceVariant),
                     constraints = Constraints(maxWidth = max(1, (size.width - labelW - px(48f)).toInt())),
                 )
@@ -763,14 +868,6 @@ private fun DrawScope.drawBar(
         drawRoundRect(ctx.text, topLeft = Offset(x0, top), size = Size(w, barH), cornerRadius = radius, style = Stroke(width = ctx.px(2f)))
     }
     if (bar.ghost) return
-    // Uç tutamakları (geniş çubuklarda ince çizgiler)
-    if (w >= ctx.px(48f) && !t.done) {
-        val gy0 = top + barH * 0.3f
-        val gy1 = top + barH * 0.7f
-        val g = onBase.copy(alpha = 0.6f)
-        drawLine(g, Offset(x0 + ctx.px(4f), gy0), Offset(x0 + ctx.px(4f), gy1), strokeWidth = ctx.px(1.5f))
-        drawLine(g, Offset(x1 - ctx.px(4f), gy0), Offset(x1 - ctx.px(4f), gy1), strokeWidth = ctx.px(1.5f))
-    }
     val inside = w - ctx.px(16f)
     if (inside >= ctx.px(36f)) {
         // Çubuk ekranın solundan taşıyorsa metin görünür kısımda başlar.

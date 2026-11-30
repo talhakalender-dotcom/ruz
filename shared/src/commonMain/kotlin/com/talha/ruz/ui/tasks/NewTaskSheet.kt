@@ -13,7 +13,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,7 +47,7 @@ import com.talha.ruz.ui.pointLabel
 import kotlinx.datetime.LocalDate
 
 /** Yeni görevin alanları. */
-data class NewTask(val listId: String, val title: String, val notes: String, val starred: Boolean, val dates: TaskDates)
+data class NewTask(val listId: String, val title: String, val notes: String, val dates: TaskDates)
 
 /**
  * Alttan açılan "Yeni görev" paneli (Google Görevler gibi): başlık, ayrıntı, tarih/saat, son tarih, yıldız, 🎤.
@@ -68,7 +67,6 @@ fun NewTaskSheet(
     var title by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var showNotes by remember { mutableStateOf(false) }
-    var starred by remember { mutableStateOf(false) }
     var dates by remember { mutableStateOf(TaskDates()) }
     var pickStart by remember { mutableStateOf(false) }
     var pickDue by remember { mutableStateOf(false) }
@@ -80,7 +78,7 @@ fun NewTaskSheet(
 
     fun save() {
         if (title.isBlank()) return
-        onSave(NewTask(listId, title.trim(), notes.trim(), starred, dates))
+        onSave(NewTask(listId, title.trim(), notes.trim(), dates))
     }
 
     // Tarih seçici açıkken panel gizlenir (seçici panelin arkasında kalmasın); yazılanlar korunur.
@@ -146,10 +144,6 @@ fun NewTaskSheet(
                 }
                 IconButton(onClick = { pickDue = true }) {
                     Icon(RuzIcons.Target, contentDescription = "Son tarih ekle", tint = colors.onSurfaceVariant)
-                }
-                IconButton(onClick = { starred = !starred }) {
-                    if (starred) Icon(Icons.Filled.Star, contentDescription = "Yıldızı kaldır", tint = colors.primary)
-                    else Icon(RuzIcons.StarBorder, contentDescription = "Yıldızla", tint = colors.onSurfaceVariant)
                 }
                 if (speech != null) {
                     IconButton(onClick = speech) {

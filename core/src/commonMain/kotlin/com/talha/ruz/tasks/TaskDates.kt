@@ -69,10 +69,15 @@ fun TaskDates.ganttSpan(timeZone: TimeZone): GanttSpan? {
 /**
  * Gantt'ta sürüklenen çubuğun yeni zamanını tarihlere çevirir.
  * Taşıma (Move) son tarihi de birlikte kaydırır; uçtan çekmek gerekiyorsa son tarih oluşturur.
+ * Yalnız son tarihi olan görevde (◆) baş ucunu çekmek başlangıç tarihi ekler, görev çubuğa döner.
  */
 fun TaskDates.withSpan(span: Span, handle: DragHandle, timeZone: TimeZone): TaskDates {
     if (startAt == null) {
         if (dueAt == null) return this
+        if (handle == DragHandle.Start) {
+            val start = if (dueHasTime) span.startMs else localDayStart(span.startMs, timeZone)
+            return copy(startAt = start, startHasTime = dueHasTime)
+        }
         return copy(dueAt = if (dueHasTime) span.startMs else localDayStart(span.startMs, timeZone))
     }
     val start = if (startHasTime) span.startMs else localDayStart(span.startMs, timeZone)

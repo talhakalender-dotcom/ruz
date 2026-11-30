@@ -1,6 +1,8 @@
 package com.talha.ruz.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +17,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -38,6 +42,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,11 +59,13 @@ import com.talha.ruz.gantt.SchedLink
 import com.talha.ruz.gantt.Scheduler
 import com.talha.ruz.gantt.Span
 import com.talha.ruz.platform.RuzDeps
+import com.talha.ruz.tasks.TaskDates
 import com.talha.ruz.tasks.withSpan
 import com.talha.ruz.ui.common.NameDialog
 import com.talha.ruz.ui.detail.LinkInfo
 import com.talha.ruz.ui.detail.TaskDetailScreen
 import com.talha.ruz.ui.gantt.GanttChart
+import com.talha.ruz.ui.icons.RuzIcons
 import com.talha.ruz.ui.tasks.NewTaskSheet
 import com.talha.ruz.ui.tasks.TaskListPage
 import com.talha.ruz.ui.theme.RuzTheme
@@ -162,6 +170,15 @@ private fun MainScreen(deps: RuzDeps, launchAction: LaunchAction?) {
         }
     }
 
+    /** Gantt'ta tarihsiz görevin satırında bir güne (ya da saate) basılı tutuldu: o tarih verilir. */
+    fun place(t: RuzTask, startMs: Long, hasTime: Boolean) {
+        val previous = t.dates
+        scope.launch {
+            repo.setDates(mapOf(t.id to TaskDates(startAt = startMs, startHasTime = hasTime)))
+            notify("Tarih verildi") { repo.setDates(mapOf(t.id to previous)) }
+        }
+    }
+
     /** Gantt'ta çubuk başka çubuğun üstüne bırakıldı: [after] bitince [t] başlar. */
     fun link(t: RuzTask, after: RuzTask) {
         val sched = links.map { SchedLink(it.predecessorId, it.successorId) }
@@ -190,12 +207,10 @@ private fun MainScreen(deps: RuzDeps, launchAction: LaunchAction?) {
                         .background(MaterialTheme.colorScheme.background)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
                 ) {
-                    Text(
-                        "Ruz",
-                        style = MaterialTheme.typography.titleLarge,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
-                    )
+                    // Uygulama adı yazılmaz, yalnızca simgesi.
+                    Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp), contentAlignment = Alignment.Center) {
+                        Image(RuzIcons.Logo, contentDescription = "Ruz", modifier = Modifier.size(34.dp))
+                    }
                     if (deps.isPreview) {
                         Text(
                             "Deneme sürümü · örnek veriler · sayfa yenilenince sıfırlanır",
@@ -225,48 +240,76 @@ private fun MainScreen(deps: RuzDeps, launchAction: LaunchAction?) {
             snackbarHost = { SnackbarHost(snackbar) },
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
-                if (current == GANTT) {
-                    GanttChart(
-                        lists = lists,
-                        tasks = tasks,
-                        links = links,
-                        now = now,
-                        onOpen = { detailId = it.id },
-                        onReschedule = ::reschedule,
-                        onLink = ::link,
+                if (lists.isNotEmpty() && current != null) {
+                    // Sekmeler sağa-sola çekilerek de değişir. Gantt'ın içi zamanı kaydırır; orada yalnızca kenar boşlukları.
+                    val keys = listOf(GANTT) + lists.map { it.id }
+                    val target = keys.indexOf(current).coerceAtLeast(0)
+                    val pager = rememberPagerState(initialPage = target) { keys.size }
+                    val latestKeys by rememberUpdatedState(keys)
+                    val dragged by pager.interactionSource.collectIsDraggedAsState()
+                    var swiped by remember { mutableStateOf(false) }
+                    LaunchedEffect(dragged) { if (dragged) swiped = true }
+                    LaunchedEffect(pager) {
+                        snapshotFlow { pager.settledPage }.collect { page ->
+                            if (swiped) {
+                                swiped = false
+                                latestKeys.getOrNull(page)?.let { selected = it }
+                            }
+                        }
+                    }
+                    LaunchedEffect(target) {
+                        if (pager.currentPage != target) pager.animateScrollToPage(target)
+                    }
+                    HorizontalPager(
+                        state = pager,
                         modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    val list = lists.firstOrNull { it.id == current }
-                    if (list != null) {
-                        TaskListPage(
-                            list = list,
-                            tasks = tasks.filter { it.listId == list.id },
-                            today = now.date,
-                            onToggleDone = ::toggleDone,
-                            onToggleStar = { t -> scope.launch { repo.setStarred(t.id, !t.starred) } },
-                            onToggleCollapse = { t -> scope.launch { repo.setCollapsed(t.id, !t.collapsed) } },
-                            onOpen = { detailId = it.id },
-                            onMove = { id, move -> scope.launch { repo.moveTask(id, list.id, move) } },
-                            onSortByDate = { byDate -> scope.launch { repo.setSortByDate(list.id, byDate) } },
-                            onRename = { renameList = list },
-                            onDelete = {
-                                scope.launch {
-                                    repo.deleteList(list.id)
-                                    selected = quickId
-                                    notify("\"${list.name}\" listesi silindi") {
-                                        repo.restoreList(list.id)
-                                        selected = list.id
-                                    }
-                                }
-                            },
-                            onClearCompleted = {
-                                scope.launch {
-                                    val ids = repo.clearCompleted(list.id)
-                                    notify("${ids.size} tamamlanan görev silindi") { repo.restoreTasks(ids) }
-                                }
-                            },
-                        )
+                        key = { keys.getOrNull(it) ?: it },
+                    ) { page ->
+                        val key = keys.getOrNull(page)
+                        if (key == GANTT) {
+                            GanttChart(
+                                lists = lists,
+                                tasks = tasks,
+                                links = links,
+                                now = now,
+                                onOpen = { detailId = it.id },
+                                onReschedule = ::reschedule,
+                                onLink = ::link,
+                                onPlace = ::place,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            val list = lists.firstOrNull { it.id == key }
+                            if (list != null) {
+                                TaskListPage(
+                                    list = list,
+                                    tasks = tasks.filter { it.listId == list.id },
+                                    today = now.date,
+                                    onToggleDone = ::toggleDone,
+                                    onToggleCollapse = { t -> scope.launch { repo.setCollapsed(t.id, !t.collapsed) } },
+                                    onOpen = { detailId = it.id },
+                                    onMove = { id, move -> scope.launch { repo.moveTask(id, list.id, move) } },
+                                    onSortByDate = { byDate -> scope.launch { repo.setSortByDate(list.id, byDate) } },
+                                    onRename = { renameList = list },
+                                    onDelete = {
+                                        scope.launch {
+                                            repo.deleteList(list.id)
+                                            selected = quickId
+                                            notify("\"${list.name}\" listesi silindi") {
+                                                repo.restoreList(list.id)
+                                                selected = list.id
+                                            }
+                                        }
+                                    },
+                                    onClearCompleted = {
+                                        scope.launch {
+                                            val ids = repo.clearCompleted(list.id)
+                                            notify("${ids.size} tamamlanan görev silindi") { repo.restoreTasks(ids) }
+                                        }
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -341,10 +384,10 @@ private fun MainScreen(deps: RuzDeps, launchAction: LaunchAction?) {
                 onSave = { n ->
                     adding = false
                     scope.launch {
-                        repo.addTask(n.listId, n.title, notes = n.notes, starred = n.starred, dates = n.dates)
+                        repo.addTask(n.listId, n.title, notes = n.notes, dates = n.dates)
                         if (current == GANTT && n.dates.isEmpty) {
                             val name = lists.firstOrNull { it.id == n.listId }?.name ?: ""
-                            notify("\"$name\" listesine eklendi (tarihi olmadığı için Gantt'ta görünmez)")
+                            notify("\"$name\" listesine eklendi (Gantt'ta satırına basılı tutarak tarih verebilirsin)")
                         }
                     }
                 },

@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
@@ -41,6 +43,7 @@ import com.talha.ruz.platform.RuzAndroid
 import com.talha.ruz.ui.datesLabel
 import com.talha.ruz.ui.isOverdue
 import com.talha.ruz.ui.localNow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
 
@@ -53,21 +56,27 @@ private data class ListState(val appWidgetId: Int, val list: RuzList?, val rows:
 object ListWidgetPrefs {
     private const val FILE = "list_widget"
 
+    /** Seçim değişince açık widget'ın yeniden çizilmesi için sayaç. */
+    val version = MutableStateFlow(0)
+
     fun listId(context: Context, appWidgetId: Int): String? =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString("list_$appWidgetId", null)
 
     fun setListId(context: Context, appWidgetId: Int, listId: String) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString("list_$appWidgetId", listId).apply()
+        version.value++
     }
 }
 
-private suspend fun loadListState(context: Context, id: GlanceId): ListState {
-    val repo = RuzAndroid.deps(context).repository
-    val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
-    val quick = repo.ensureQuickList()
-    val lists = repo.lists.first()
+private fun buildListState(
+    context: Context,
+    appWidgetId: Int,
+    quick: String,
+    lists: List<RuzList>,
+    tasks: List<RuzTask>,
+): ListState {
     val list = lists.firstOrNull { it.id == ListWidgetPrefs.listId(context, appWidgetId) } ?: lists.firstOrNull { it.id == quick }
-    val open = repo.tasks.first().filter { it.listId == list?.id && !it.done }
+    val open = tasks.filter { it.listId == list?.id && !it.done }
     val ids = open.map { it.id }.toSet()
     val cmp: Comparator<RuzTask> = if (list?.sortByDate == true) {
         compareBy({ it.dates.firstAt == null }, { it.dates.firstAt }, { it.order }, { it.createdAt })
@@ -91,8 +100,17 @@ private suspend fun loadListState(context: Context, id: GlanceId): ListState {
  */
 class RuzListWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val state = loadListState(context, id)
+        val repo = RuzAndroid.deps(context).repository
+        val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
+        val quick = repo.ensureQuickList()
+        val lists0 = repo.lists.first()
+        val tasks0 = repo.tasks.first()
         provideContent {
+            // Widget açıkken de görevler ya da seçilen liste değişince hemen yenilensin.
+            val lists by repo.lists.collectAsState(lists0)
+            val tasks by repo.tasks.collectAsState(tasks0)
+            val version by ListWidgetPrefs.version.collectAsState()
+            val state = version.let { buildListState(context, appWidgetId, quick, lists, tasks) }
             GlanceTheme { ListContent(context, state) }
         }
     }

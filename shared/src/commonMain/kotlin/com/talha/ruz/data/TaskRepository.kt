@@ -141,7 +141,8 @@ abstract class TaskRepository {
         dates: TaskDates = TaskDates(),
     ): String = change {
         val sib = siblings(listId, parentId)
-        val order = if (parentId == null) (sib.firstOrNull()?.order ?: 1.0) - 1.0 else (sib.lastOrNull()?.order ?: -1.0) + 1.0
+        // Google Görevler'den farklı olarak yeni görev listenin (ya da üst görevin) sonuna eklenir.
+        val order = (sib.lastOrNull()?.order ?: -1.0) + 1.0
         val t = RuzTask(
             id = newId(), listId = listId, parentId = parentId, title = title.trim(), notes = notes.trim(),
             starred = starred, dates = dates, order = order, createdAt = now,
@@ -217,12 +218,12 @@ abstract class TaskRepository {
         if (t.listId != listId) children(id).forEach { put(it.copy(listId = listId)) }
     }
 
-    /** Detaydaki liste seçici: görevi başka listenin en üstüne taşır (alt görevse üst seviye olur). */
+    /** Detaydaki liste seçici: görevi başka listenin sonuna taşır (alt görevse üst seviye olur). */
     suspend fun moveToList(id: String, listId: String) = change {
         val t = task(id) ?: return@change
         if (t.listId == listId && t.parentId == null) return@change
-        val top = siblings(listId, null, exceptId = id).firstOrNull()?.order ?: 1.0
-        put(t.copy(listId = listId, parentId = null, order = top - 1.0))
+        val last = siblings(listId, null, exceptId = id).lastOrNull()?.order ?: -1.0
+        put(t.copy(listId = listId, parentId = null, order = last + 1.0))
         children(id).forEach { put(it.copy(listId = listId)) }
     }
 

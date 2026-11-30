@@ -24,7 +24,7 @@ class RuzApplication : Application() {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             repo.tasks
                 .drop(1)
-                .debounce(800)
+                .debounce(300)
                 .collect { runCatching { RuzWidgets.refresh(this@RuzApplication) } }
         }
     }

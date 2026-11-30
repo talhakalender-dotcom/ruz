@@ -33,7 +33,7 @@ class TaskRepositoryTest {
         assertEquals(1, r.lists.first().size)
     }
 
-    @Test fun newTopLevelGoesToTopSubtaskToEnd() = runTest {
+    @Test fun newTasksGoToEnd() = runTest {
         val r = repo()
         val l = r.addList("Yapılacaklar")
         val a = r.addTask(l, "A")
@@ -41,16 +41,16 @@ class TaskRepositoryTest {
         val c1 = r.addTask(l, "C1", parentId = a)
         val c2 = r.addTask(l, "C2", parentId = a)
         val top = r.open(l).filter { it.parentId == null }.map { it.id }
-        assertEquals(listOf(b, a), top)
+        assertEquals(listOf(a, b), top)
         assertEquals(listOf(c1, c2), r.open(l).filter { it.parentId == a }.map { it.id })
     }
 
     @Test fun moveReordersAndIndents() = runTest {
         val r = repo()
         val l = r.addList("L")
-        val c = r.addTask(l, "C")
+        val a = r.addTask(l, "A")
         val b = r.addTask(l, "B")
-        val a = r.addTask(l, "A") // sıra: A, B, C
+        val c = r.addTask(l, "C") // sıra: A, B, C
         r.moveTask(a, l, TreeMove(null, 2)) // A en sona
         assertEquals(listOf(b, c, a), r.open(l).map { it.id })
         r.moveTask(a, l, TreeMove(c, 0)) // A, C'nin alt görevi

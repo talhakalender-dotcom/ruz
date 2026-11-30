@@ -69,6 +69,13 @@ class TaskDatesTest {
         assertEquals(TaskDates(dueAt = ms(12)), d.withSpan(Span(ms(12, 5), 1440), DragHandle.Move, tz))
     }
 
+    @Test fun stretchingMilestoneStartMakesABar() {
+        val d = TaskDates(dueAt = ms(10))
+        val r = d.withSpan(Span(ms(7), 4 * 1440), DragHandle.Start, tz)
+        assertEquals(TaskDates(ms(7), false, ms(10), false), r)
+        assertEquals(Span(ms(7), 4 * 1440), r.ganttSpan(tz)!!.span)
+    }
+
     @Test fun nextMonthlyOccurrence() {
         val rule = Recurrence(Freq.Monthly, monthDay = 15)
         val d = TaskDates(dueAt = ms(15, month = 11))

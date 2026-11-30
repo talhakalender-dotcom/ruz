@@ -24,7 +24,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -104,7 +104,6 @@ fun TaskListPage(
     tasks: List<RuzTask>,
     today: LocalDate,
     onToggleDone: (RuzTask) -> Unit,
-    onToggleStar: (RuzTask) -> Unit,
     onToggleCollapse: (RuzTask) -> Unit,
     onOpen: (RuzTask) -> Unit,
     onMove: (taskId: String, move: TreeMove) -> Unit,
@@ -237,7 +236,7 @@ fun TaskListPage(
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Benim sıram") },
-                                    leadingIcon = { if (!list.sortByDate) Icon(Icons.Filled.Star, null, tint = colors.primary) },
+                                    leadingIcon = { if (!list.sortByDate) Icon(Icons.Filled.Check, null, tint = colors.primary) },
                                     onClick = {
                                         sortMenu = false
                                         onSortByDate(false)
@@ -245,7 +244,7 @@ fun TaskListPage(
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Tarih") },
-                                    leadingIcon = { if (list.sortByDate) Icon(Icons.Filled.Star, null, tint = colors.primary) },
+                                    leadingIcon = { if (list.sortByDate) Icon(Icons.Filled.Check, null, tint = colors.primary) },
                                     onClick = {
                                         sortMenu = false
                                         onSortByDate(true)
@@ -369,7 +368,6 @@ fun TaskListPage(
                                             },
                                         ),
                                     onToggleDone = { onToggleDone(r.task) },
-                                    onToggleStar = { onToggleStar(r.task) },
                                     onToggleCollapse = { onToggleCollapse(r.task) },
                                     onOpen = { onOpen(r.task) },
                                 )
@@ -429,7 +427,6 @@ private fun TaskRow(
     dragEnabled: Boolean,
     modifier: Modifier,
     onToggleDone: () -> Unit,
-    onToggleStar: () -> Unit,
     onToggleCollapse: () -> Unit,
     onOpen: () -> Unit,
 ) {
@@ -440,7 +437,7 @@ private fun TaskRow(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clickable(onClick = onOpen)
-            .padding(start = if (row.depth == 1) 40.dp else 4.dp, end = 4.dp),
+            .padding(start = if (row.depth == 1) 40.dp else 4.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TaskCheck(done = false, onToggle = onToggleDone)
@@ -500,13 +497,6 @@ private fun TaskRow(
                     contentDescription = if (t.collapsed) "Aç" else "Kapat",
                     tint = colors.onSurfaceVariant,
                 )
-            }
-        }
-        IconButton(onClick = onToggleStar) {
-            if (t.starred) {
-                Icon(Icons.Filled.Star, contentDescription = "Yıldızı kaldır", tint = colors.primary)
-            } else {
-                Icon(RuzIcons.StarBorder, contentDescription = "Yıldızla", tint = colors.onSurfaceVariant)
             }
         }
     }
