@@ -39,7 +39,7 @@ jobs:
           RUZ_KEYSTORE_PASSWORD: ${{ secrets.RUZ_KEYSTORE_PASSWORD }}
         run: |
           set -o pipefail
-          gradle :core:allTests :shared:allTests :androidApp:assembleRelease :webApp:wasmJsBrowserDistribution --no-daemon --stacktrace 2>&1 | tee build.log
+          gradle :core:allTests :shared:allTests :androidApp:assembleRelease :wearApp:assembleRelease :webApp:wasmJsBrowserDistribution --no-daemon --stacktrace 2>&1 | tee build.log
 
       - name: Hataları göster
         if: failure()
@@ -59,7 +59,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Ruz-${{ github.run_number }}
-          path: androidApp/build/outputs/apk/release/*.apk
+          path: |
+            androidApp/build/outputs/apk/release/*.apk
+            wearApp/build/outputs/apk/release/*.apk
 
       - name: APK'yı yayınla
         if: github.ref == 'refs/heads/main' && env.RUZ_KEYSTORE != ''
@@ -67,8 +69,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp androidApp/build/outputs/apk/release/androidApp-release.apk Ruz.apk
+          cp wearApp/build/outputs/apk/release/wearApp-release.apk Ruz-saat.apk
           gh release delete son --yes --cleanup-tag || true
-          gh release create son Ruz.apk --title "Ruz (son sürüm #${{ github.run_number }})" --notes "Otomatik derleme #${{ github.run_number }}" --target ${{ github.sha }}
+          gh release create son Ruz.apk Ruz-saat.apk --title "Ruz (son sürüm #${{ github.run_number }})" --notes "Otomatik derleme #${{ github.run_number }}" --target ${{ github.sha }}
 
       - name: Web sürümünü Pages için hazırla
         if: github.ref == 'refs/heads/main'

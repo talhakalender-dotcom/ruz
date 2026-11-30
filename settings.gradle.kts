@@ -52,5 +52,5 @@ dependencyResolutionManagement {
 }
 
 // core: arayüzden bağımsız saf mantık. shared: ortak kod (veri, arayüz). androidApp: yalnızca Android kabuğu.
-// webApp: tarayıcı deneme sürümü (örnek verilerle). iOS geldiğinde iosApp ayrıca eklenecek.
-include(":core", ":shared", ":androidApp", ":webApp")
+// webApp: tarayıcı deneme sürümü (örnek verilerle). wearApp: Galaxy Watch (Wear OS) uygulaması.
+include(":core", ":shared", ":androidApp", ":webApp", ":wearApp")

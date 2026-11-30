@@ -3,6 +3,7 @@ package com.talha.ruz
 import android.app.Application
 import com.talha.ruz.platform.RuzDeps
 import com.talha.ruz.platform.createRuzDeps
+import com.talha.ruz.watch.WatchBridge
 import com.talha.ruz.widget.RuzWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,12 @@ class RuzApplication : Application() {
                 .drop(1)
                 .debounce(300)
                 .collect { runCatching { RuzWidgets.refresh(this@RuzApplication) } }
+        }
+        // Galaxy Watch: açılışta ve her değişiklikte gündemi saate gönder.
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            repo.tasks
+                .debounce(500)
+                .collect { WatchBridge.publish(this@RuzApplication, it) }
         }
     }
 }

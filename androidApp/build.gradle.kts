@@ -62,4 +62,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     // Ana ekran widget'ı
     implementation(libs.androidx.glance.appwidget)
+    // Galaxy Watch ile Bluetooth üzerinden veri alışverişi
+    implementation(libs.play.services.wearable)
+    implementation(libs.kotlinx.coroutines.play.services)
 }
