@@ -13,8 +13,15 @@ Android uygulaması (Galaxy Z Fold 7 için tasarlandı), Kotlin Multiplatform il
 - **Görev detayı:** liste değiştirme, ayrıntı, son tarih, tarih/saat, tekrar, hatırlatıcı, alt görevler, bağlar.
 - **Gantt:** tarihi olan görevler; tarih/saat çubuğun başı, son tarih sonu (yalnız son tarih: ◆). Liste → üst görev → alt görev
   gruplu; yakınlaştırma, basılı tutup taşıma, uçtan çekme, üstüne bırakınca bağlama (ardıllar birlikte kayar), tekrarlar soluk.
-- **Widget:** geciken, bugünkü ve yakındaki görevler; 🎤 ile söylediğin doğrudan Hızlı notlara düşer, + yeni görev.
-- **Hatırlatıcı:** tarihli görevde bildirim ("Bitti", "10 dk ertele").
+- **Widget:** gecikenler (Bugün'ün başında, "→ yarın" düğmesiyle), bugünkü ve yakındaki görevler; 🎤 ile söylediğin
+  doğrudan Hızlı notlara düşer, + yeni görev.
+- **Hatırlatıcı:** ilk gün (saatliyse 15 dk önce), sonra iş bitene kadar her sabah 09:00 ("Bitti", "10 dk ertele", "Yarına at").
+- **Yarına at / Haftaya at:** tarih ileri alınır, süre korunur, bağlı ardıllar kayar (detay, liste, widget, bildirim, saat).
+- **İlerleme yüzdesi:** detayda kaydırıcı; Gantt çubuğu o kadar dolu, üst görevde alt görevlerin ortalaması.
+- **Arama:** bütün listelerde başlık ve ayrıntı.
+- **Yedek:** ⋮ → Yedekle / Geri yükle (JSON dosyası) ve her hafta İndirilenler/Ruz'a otomatik yedek (son 4). Bulut yok.
+- **Galaxy Watch:** gündem (gecikenler Bugün'de), dokununca tamamla, basılı tut → yarına/haftaya at, 🎤 Hızlı not,
+  döşeme ve saat yüzü göstergesi.
 
 ## Yapı
 
