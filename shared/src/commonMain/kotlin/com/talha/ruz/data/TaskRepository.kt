@@ -3,11 +3,18 @@ package com.talha.ruz.data
 import com.talha.ruz.tasks.TaskDates
 import com.talha.ruz.tasks.TreeMove
 import com.talha.ruz.tasks.nextOccurrence
+import com.talha.ruz.tasks.shiftedDays
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 /** Depodaki her şey (silinenler dahil). */
 data class Snapshot(
@@ -157,7 +164,7 @@ abstract class TaskRepository {
         put(
             cur.copy(
                 title = task.title.trim(), notes = task.notes, starred = task.starred, dates = task.dates,
-                reminderMinBefore = task.reminderMinBefore, repeat = task.repeat,
+                reminderMinBefore = task.reminderMinBefore, repeat = task.repeat, progress = task.progress,
             ),
         )
     }
@@ -259,6 +266,29 @@ abstract class TaskRepository {
     /** Gantt'tan gelen tarih değişiklikleri (zamanlama motorunun sonucu dahil). */
     suspend fun setDates(changes: Map<String, TaskDates>) = change {
         changes.forEach { (id, d) -> task(id)?.let { put(it.copy(dates = d)) } }
+    }
+
+    /**
+     * "Yarına at": görevin ilk tarihi bugünden [days] gün sonrasına alınır, süresi korunur (çok günlük iş bütün olarak kayar).
+     * Bağlı ardıllar Gantt'taki gibi birlikte kayar. Tarihi yoksa o güne saatsiz tarih verilir.
+     * "Geri al" için değişen görevlerin eski tarihlerini döndürür ([setDates] ile geri yazılır).
+     */
+    suspend fun postpone(id: String, days: Int): Map<String, TaskDates> = change {
+        val t = task(id) ?: return@change emptyMap()
+        val tz = timeZone
+        fun dateOf(ms: Long) = Instant.fromEpochMilliseconds(ms).toLocalDateTime(tz).date
+        val target = dateOf(now).plus(days, DateTimeUnit.DAY)
+        val newDates = t.dates.firstAt?.let { t.dates.shiftedDays(dateOf(it).daysUntil(target), tz) }
+            ?: TaskDates(startAt = target.atStartOfDayIn(tz).toEpochMilliseconds())
+        val plan = planChange(activeTasks(), allLinks().filter { it.deletedAt == null }, mapOf(id to newDates), tz)
+        plan.dates.forEach { (tid, d) -> task(tid)?.let { put(it.copy(dates = d)) } }
+        plan.previous
+    }
+
+    /** İlerleme yüzdesi (0–100, 10'luk adımlarla kaydırıcıdan). */
+    suspend fun setProgress(id: String, percent: Int) = change {
+        task(id)?.let { put(it.copy(progress = percent.coerceIn(0, 100))) }
+        Unit
     }
 
     // ---- bağlar ----

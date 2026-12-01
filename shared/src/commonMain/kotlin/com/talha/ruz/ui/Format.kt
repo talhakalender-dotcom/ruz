@@ -8,7 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.talha.ruz.data.RuzTask
 import com.talha.ruz.tasks.TaskDates
-import com.talha.ruz.tasks.nextDayStart
+import com.talha.ruz.agenda.isOverdueAt
 import com.talha.ruz.ui.plan.TurkishDayShort
 import kotlinx.coroutines.delay
 import kotlinx.datetime.DateTimeUnit
@@ -84,10 +84,6 @@ fun datesLabel(d: TaskDates, today: LocalDate): String? {
     }
 }
 
-/** Son tarihi geçti mi? (Saatsiz son tarih gün bitince geçer.) */
-fun RuzTask.isOverdue(now: Long, tz: TimeZone = TimeZone.currentSystemDefault()): Boolean {
-    if (done) return false
-    val at = dates.dueAt ?: return false
-    val end = if (dates.dueHasTime) at else nextDayStart(at, tz)
-    return end <= now
-}
+/** Tarihi geçti mi? Son tarih (saatsizse gün sonu), yoksa başlangıç günü bitince. */
+fun RuzTask.isOverdue(now: Long, tz: TimeZone = TimeZone.currentSystemDefault()): Boolean =
+    !done && dates.isOverdueAt(now, tz)

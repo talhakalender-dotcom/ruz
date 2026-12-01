@@ -5,6 +5,7 @@ import com.talha.ruz.gantt.Span
 import com.talha.ruz.recur.Freq
 import com.talha.ruz.recur.Recurrence
 import com.talha.ruz.remind.ReminderDefaults
+import com.talha.ruz.remind.nextReminderAt
 import com.talha.ruz.remind.reminderTriggerAt
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -97,5 +98,23 @@ class TaskDatesTest {
         assertEquals(start, reminderTriggerAt(start, false, 0, tz))
         assertNull(reminderTriggerAt(start, false, ReminderDefaults.OFF, tz))
         assertEquals(ms(2, 9), reminderTriggerAt(ms(2), true, null, tz))
+    }
+
+    @Test fun dailyRemindersUntilDone() {
+        val fiveDays = TaskDates(ms(2), false, ms(6), false)
+        // İlk gün sabah 09:00, sonra her sabah 09:00.
+        assertEquals(ms(2, 9), nextReminderAt(fiveDays, null, ms(1, 20), tz))
+        assertEquals(ms(3, 9), nextReminderAt(fiveDays, null, ms(2, 9), tz))
+        assertEquals(ms(4, 9), nextReminderAt(fiveDays, null, ms(3, 10), tz))
+        assertEquals(ms(6, 9), nextReminderAt(fiveDays, null, ms(6, 8), tz))
+        // Son tarih geçti, tamamlanmadı: her sabah devam eder.
+        assertEquals(ms(8, 9), nextReminderAt(fiveDays, null, ms(7, 12), tz))
+        // Saatli iş: ilk gün 15 dk önce, ertesi gün 09:00.
+        val timed = TaskDates(ms(2, 14), true)
+        assertEquals(ms(2, 14) - 15 * 60_000L, nextReminderAt(timed, null, ms(2, 8), tz))
+        assertEquals(ms(3, 9), nextReminderAt(timed, null, ms(2, 14), tz))
+        // Kapalı hatırlatma ve tarihsiz görev.
+        assertNull(nextReminderAt(fiveDays, ReminderDefaults.OFF, ms(1), tz))
+        assertNull(nextReminderAt(TaskDates(), null, ms(1), tz))
     }
 }

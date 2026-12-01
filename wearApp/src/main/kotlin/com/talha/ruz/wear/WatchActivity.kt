@@ -6,6 +6,14 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -53,8 +61,11 @@ class WatchActivity : ComponentActivity() {
     }
 }
 
-/** Bir bölüm: başlık, satırlar, gecikmiş mi. */
-private data class Section(val title: String, val entries: List<AgendaEntry>, val late: Boolean = false)
+/** Listedeki satır: gündem girdisi ve gecikmiş mi (kırmızı). */
+private data class Line(val entry: AgendaEntry, val late: Boolean)
+
+/** Bir bölüm: başlık ve satırlar. */
+private data class Section(val title: String, val lines: List<Line>)
 
 @Composable
 private fun WatchApp(onVoice: () -> Unit) {
@@ -66,10 +77,13 @@ private fun WatchApp(onVoice: () -> Unit) {
     val scope = rememberCoroutineScope()
     /** Dokunulup tamamlanmayı bekleyenler: 2,5 sn içinde tekrar dokunmak geri alır. */
     val pending = remember { mutableStateMapOf<String, Job>() }
+    /** Basılı tutulan görev: altında "Yarına at / Haftaya at" açılır. */
+    var actionsFor by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) { WatchStore.pull(context) }
 
     fun toggle(id: String) {
+        actionsFor = null
         val running = pending.remove(id)
         if (running != null) {
             running.cancel()
@@ -86,11 +100,24 @@ private fun WatchApp(onVoice: () -> Unit) {
         }
     }
 
+    fun postpone(id: String, days: Int) {
+        actionsFor = null
+        scope.launch {
+            val ok = Phone.send(context, WatchPaths.POSTPONE, "$id|$days")
+            val msg = when {
+                !ok -> "Telefona ulaşılamadı"
+                days == 1 -> "Yarına alındı"
+                else -> "Haftaya alındı"
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Gecikenler Bugün'ün başında kırmızı; tarihleri değişmez.
     val sections = listOf(
-        Section("Gecikti", agenda.overdue, late = true),
-        Section("Bugün", agenda.today),
-        Section("Yakında", agenda.upcoming),
-    ).filter { it.entries.isNotEmpty() }
+        Section("Bugün", agenda.overdue.map { Line(it, true) } + agenda.today.map { Line(it, false) }),
+        Section("Yakında", agenda.upcoming.map { Line(it, false) }),
+    ).filter { it.lines.isNotEmpty() }
 
     MaterialTheme {
         AppScaffold {
@@ -106,6 +133,7 @@ private fun WatchApp(onVoice: () -> Unit) {
                 TransformingLazyColumn(
                     state = listState,
                     contentPadding = contentPadding,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     item {
@@ -124,39 +152,34 @@ private fun WatchApp(onVoice: () -> Unit) {
                         }
                     }
                     sections.forEach { section ->
-                        item {
-                            ListHeader {
-                                Text(
-                                    section.title,
-                                    color = if (section.late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                        item { ListHeader { Text(section.title) } }
+                        section.lines.forEach { line ->
+                            val e = line.entry
+                            item(key = section.title + e.task.id) {
+                                TaskButton(
+                                    line = line,
+                                    pending = e.task.id in pending,
+                                    onClick = { toggle(e.task.id) },
+                                    onLongClick = { actionsFor = if (actionsFor == e.task.id) null else e.task.id },
                                 )
                             }
-                        }
-                        section.entries.forEach { e ->
-                            item(key = section.title + e.task.id) {
-                                val isPending = e.task.id in pending
-                                Button(
-                                    onClick = { toggle(e.task.id) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = if (isPending) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
-                                    secondaryLabel = {
-                                        val sub = if (isPending) "✓ tamamlanıyor · geri al" else e.label
-                                        if (sub.isNotEmpty()) {
-                                            Text(
-                                                sub,
-                                                maxLines = 1,
-                                                color = if (section.late && !isPending) MaterialTheme.colorScheme.error else Color.Unspecified,
-                                            )
-                                        }
-                                    },
-                                    label = {
-                                        Text(
-                                            e.task.title,
-                                            maxLines = 2,
-                                            textDecoration = if (isPending) TextDecoration.LineThrough else null,
-                                        )
-                                    },
-                                )
+                            if (actionsFor == e.task.id) {
+                                item(key = section.title + e.task.id + "+1") {
+                                    Button(
+                                        onClick = { postpone(e.task.id, 1) },
+                                        colors = ButtonDefaults.filledVariantButtonColors(),
+                                        modifier = Modifier.fillMaxWidth().height(40.dp),
+                                        label = { Text("→ Yarına at", maxLines = 1) },
+                                    )
+                                }
+                                item(key = section.title + e.task.id + "+7") {
+                                    Button(
+                                        onClick = { postpone(e.task.id, 7) },
+                                        colors = ButtonDefaults.filledVariantButtonColors(),
+                                        modifier = Modifier.fillMaxWidth().height(40.dp),
+                                        label = { Text("→ Haftaya at", maxLines = 1) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -164,4 +187,44 @@ private fun WatchApp(onVoice: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * Tek satırlık görev düğmesi: solda başlık, sağda kısa etiket ("14:00", "2 gün gecikti").
+ * Dokun: 2,5 sn sonra tamamlanır (tekrar dokunmak geri alır). Basılı tut: ileri alma seçenekleri.
+ */
+@Composable
+private fun TaskButton(line: Line, pending: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val e = line.entry
+    val error = MaterialTheme.colorScheme.error
+    Button(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        onLongClickLabel = "İleri al",
+        modifier = Modifier.fillMaxWidth().height(44.dp),
+        colors = if (pending) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+        label = {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    e.task.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textDecoration = if (pending) TextDecoration.LineThrough else null,
+                    color = if (line.late && !pending) error else Color.Unspecified,
+                    modifier = Modifier.weight(1f),
+                )
+                val sub = if (pending) "✓ geri al" else e.label
+                if (sub.isNotEmpty()) {
+                    Text(
+                        sub,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (line.late && !pending) error else Color.Unspecified,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+            }
+        },
+    )
 }

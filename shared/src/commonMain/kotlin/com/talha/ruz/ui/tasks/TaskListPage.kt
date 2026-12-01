@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.talha.ruz.data.RuzList
 import com.talha.ruz.data.RuzTask
+import com.talha.ruz.data.progressOf
 import com.talha.ruz.tasks.TreeMove
 import com.talha.ruz.tasks.TreeRow
 import com.talha.ruz.tasks.planTreeMove
@@ -111,6 +112,7 @@ fun TaskListPage(
     onRename: () -> Unit,
     onDelete: () -> Unit,
     onClearCompleted: () -> Unit,
+    onPostpone: (RuzTask) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -367,9 +369,11 @@ fun TaskListPage(
                                                 Modifier
                                             },
                                         ),
+                                    progress = progressOf(r.task, tasks.filter { it.parentId == r.task.id }),
                                     onToggleDone = { onToggleDone(r.task) },
                                     onToggleCollapse = { onToggleCollapse(r.task) },
                                     onOpen = { onOpen(r.task) },
+                                    onPostpone = { onPostpone(r.task) },
                                 )
                             }
                             if (lineAfterLast) DropLine(child = planned?.parentId != null)
@@ -426,34 +430,76 @@ private fun TaskRow(
     dragging: Boolean,
     dragEnabled: Boolean,
     modifier: Modifier,
+    progress: Int,
     onToggleDone: () -> Unit,
     onToggleCollapse: () -> Unit,
     onOpen: () -> Unit,
+    onPostpone: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val t = row.task
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 40.dp)
             .clickable(onClick = onOpen)
             .padding(start = if (row.depth == 1) 40.dp else 4.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TaskCheck(done = false, onToggle = onToggleDone)
-        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+        // Tek satır: başlık, sağında ilerleme ve tarih; ayrıntı varsa altında soluk tek satır.
+        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     t.title.ifBlank { "(Başlıksız)" },
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.onSurface,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f),
                 )
+                Spacer(Modifier.width(8.dp))
                 if (t.repeat != null) {
-                    Spacer(Modifier.width(6.dp))
                     Icon(RuzIcons.Repeat, contentDescription = "Tekrar eden", tint = colors.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(6.dp))
+                }
+                if (progress in 1..99) {
+                    Text(
+                        "%$progress",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.primary,
+                        modifier = Modifier.padding(end = 6.dp),
+                    )
+                }
+                datesLabel(t.dates, today)?.let { label ->
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (overdue) colors.errorContainer else colors.surfaceContainerHigh,
+                    ) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (overdue) colors.error else colors.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+                if (overdue) {
+                    Spacer(Modifier.width(6.dp))
+                    Surface(
+                        onClick = onPostpone,
+                        shape = RoundedCornerShape(8.dp),
+                        color = colors.secondaryContainer,
+                    ) {
+                        Text(
+                            "→ yarın",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSecondaryContainer,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
                 }
             }
             if (t.notes.isNotBlank()) {
@@ -464,20 +510,6 @@ private fun TaskRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            datesLabel(t.dates, today)?.let { label ->
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (overdue) colors.errorContainer else colors.surfaceContainerHigh,
-                    modifier = Modifier.padding(top = 4.dp),
-                ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (overdue) colors.error else colors.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
-                }
             }
         }
         if (row.childCount > 0) {
@@ -506,7 +538,7 @@ private fun TaskRow(
 private fun DoneRow(t: RuzTask, onToggleDone: () -> Unit, onOpen: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onOpen).padding(start = 4.dp, end = 16.dp),
+        Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(onClick = onOpen).padding(start = 4.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TaskCheck(done = true, onToggle = onToggleDone)

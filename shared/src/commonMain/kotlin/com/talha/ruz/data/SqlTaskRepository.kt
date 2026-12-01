@@ -70,6 +70,7 @@ private fun Task.toDomain() = RuzTask(
     dates = TaskDates(start_at, start_has_time, due_at, due_has_time),
     order = sort_order, collapsed = collapsed, reminderMinBefore = reminder_min_before?.toInt(),
     repeat = Recurrence.decode(repeat_rule), createdAt = created_at, updatedAt = updated_at, deletedAt = deleted_at,
+    progress = progress.toInt(),
 )
 
 private fun RuzTask.toDb() = Task(
@@ -78,6 +79,7 @@ private fun RuzTask.toDb() = Task(
     start_at = dates.startAt, start_has_time = dates.startHasTime, due_at = dates.dueAt, due_has_time = dates.dueHasTime,
     sort_order = order, collapsed = collapsed, reminder_min_before = reminderMinBefore?.toLong(),
     repeat_rule = repeat?.encode(), created_at = createdAt, updated_at = updatedAt, deleted_at = deletedAt,
+    progress = progress.toLong(),
 )
 
 private fun Link.toDomain() = RuzLink(id, predecessor_id, successor_id, deleted_at)

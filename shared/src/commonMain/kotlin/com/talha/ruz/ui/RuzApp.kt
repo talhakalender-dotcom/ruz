@@ -173,6 +173,20 @@ private fun MainScreen(deps: RuzDeps, launchAction: LaunchAction?) {
         }
     }
 
+    /** "Yarına at" / "Haftaya at": tarih ileri alınır (süre korunur, bağlı ardıllar kayar); "Geri al" eski tarihleri yazar. */
+    fun postpone(t: RuzTask, days: Int = 1) {
+        scope.launch {
+            val previous = repo.postpone(t.id, days)
+            if (previous.isEmpty()) return@launch
+            val moved = previous.size - 1
+            val msg = buildString {
+                append(if (days == 1) "Yarına alındı" else "$days gün sonraya alındı")
+                if (moved > 0) append(" · $moved bağlı görev kaydı")
+            }
+            notify(msg) { repo.setDates(previous) }
+        }
+    }
+
     /** Gantt'ta tarihsiz görevin satırında bir güne (ya da saate) basılı tutuldu: o tarih verilir. */
     fun place(t: RuzTask, startMs: Long, hasTime: Boolean) {
         val previous = t.dates
@@ -307,6 +321,7 @@ private fun MainScreen(deps: RuzDeps, launchAction: LaunchAction?) {
                                             notify("${ids.size} tamamlanan görev silindi") { repo.restoreTasks(ids) }
                                         }
                                     },
+                                    onPostpone = { postpone(it) },
                                 )
                             }
                         }
@@ -358,6 +373,7 @@ private fun MainScreen(deps: RuzDeps, launchAction: LaunchAction?) {
                     }
                 },
                 onAddSubtask = { title -> scope.launch { repo.addTask(detail.listId, title, parentId = detail.id) } },
+                onPostpone = { days -> postpone(detail, days) },
                 onToggleSubtask = ::toggleDone,
                 onOpenTask = {
                     detailBack = detail.id

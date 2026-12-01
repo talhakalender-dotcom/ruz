@@ -34,6 +34,22 @@ class AgendaTest {
         assertEquals(3, a.todayCount)
     }
 
+    @Test fun pastStartOnlyTaskIsOverdueNotLost() {
+        val now = ms(10, 12)
+        val a = buildAgenda(
+            listOf(
+                t("startedTwoDaysAgo", TaskDates(ms(8), false)),
+                t("lateToday", TaskDates(dueAt = ms(10, 9), dueHasTime = true)),
+                t("thisMorning", TaskDates(ms(10, 9), true)), // saatli başlangıç gün bitene kadar bugündür
+            ),
+            now,
+            tz,
+        )
+        assertEquals(listOf("startedTwoDaysAgo", "lateToday"), a.overdue.map { it.task.id })
+        assertEquals(listOf("2 gün gecikti", "gecikti"), a.overdue.map { it.label })
+        assertEquals(listOf("thisMorning"), a.today.map { it.task.id })
+    }
+
     @Test fun payloadRoundTrip() {
         val tasks = listOf(
             t("a", TaskDates(ms(2, 9), true, ms(4), false)),

@@ -6,7 +6,12 @@ import com.talha.ruz.tasks.TaskDates
 import com.talha.ruz.tasks.TreeMove
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import kotlin.test.Test
@@ -130,5 +135,52 @@ class TaskRepositoryTest {
         val change = planChange(tasks, r.links.first(), mapOf(kalip to longer), tz)
         assertEquals(ms(5), change.dates[beton]?.startAt)
         assertEquals(TaskDates(ms(3), false), change.previous[beton])
+    }
+
+    private fun dayMs(offset: Int): Long {
+        val today = Clock.System.now().toLocalDateTime(tz).date
+        return today.plus(offset, DateTimeUnit.DAY).atStartOfDayIn(tz).toEpochMilliseconds()
+    }
+
+    @Test fun postponeShiftsWholeSpanAndSuccessors() = runTest {
+        val r = repo()
+        val l = r.addList("L")
+        // 3 gün önce başlayıp dün bitmesi gereken 3 günlük iş ve ona bağlı ardıl.
+        val kalip = r.addTask(l, "Kalıp", dates = TaskDates(dayMs(-3), false, dayMs(-1), false))
+        val beton = r.addTask(l, "Beton", dates = TaskDates(dayMs(0), false))
+        r.addLink(kalip, beton)
+        val previous = r.postpone(kalip, days = 1)
+        val byId = r.tasks.first().associateBy { it.id }
+        assertEquals(TaskDates(dayMs(1), false, dayMs(3), false), byId.getValue(kalip).dates)
+        assertEquals(dayMs(4), byId.getValue(beton).dates.startAt)
+        // Geri al: eski tarihler.
+        r.setDates(previous)
+        val back = r.tasks.first().associateBy { it.id }
+        assertEquals(TaskDates(dayMs(-3), false, dayMs(-1), false), back.getValue(kalip).dates)
+        assertEquals(dayMs(0), back.getValue(beton).dates.startAt)
+    }
+
+    @Test fun postponeUndatedGivesDate() = runTest {
+        val r = repo()
+        val l = r.addList("L")
+        val t = r.addTask(l, "Tarihsiz")
+        r.postpone(t, days = 7)
+        assertEquals(TaskDates(dayMs(7), false), r.tasks.first().first { it.id == t }.dates)
+    }
+
+    @Test fun progressOfParentFollowsChildren() = runTest {
+        val r = repo()
+        val l = r.addList("L")
+        val p = r.addTask(l, "Üst")
+        val a = r.addTask(l, "A", parentId = p)
+        val b = r.addTask(l, "B", parentId = p)
+        r.setProgress(a, 40)
+        r.setDone(b, true)
+        r.setProgress(p, 130) // sınırlanır
+        val all = r.tasks.first()
+        val parent = all.first { it.id == p }
+        assertEquals(100, parent.progress)
+        assertEquals(70, progressOf(parent, all.filter { it.parentId == p }))
+        assertEquals(40, progressOf(all.first { it.id == a }, emptyList()))
     }
 }

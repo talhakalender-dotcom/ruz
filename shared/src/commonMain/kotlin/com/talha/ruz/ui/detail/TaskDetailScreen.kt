@@ -25,6 +25,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -58,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.talha.ruz.data.RuzLink
 import com.talha.ruz.data.RuzList
 import com.talha.ruz.data.RuzTask
+import com.talha.ruz.data.progressOf
 import com.talha.ruz.platform.PlatformBackHandler
 import com.talha.ruz.ui.common.DateTimePickerDialog
 import com.talha.ruz.ui.common.ReminderDialog
@@ -71,6 +74,7 @@ import com.talha.ruz.ui.localNow
 import com.talha.ruz.ui.nowMs
 import com.talha.ruz.ui.pointLabel
 import com.talha.ruz.ui.tasks.transparentField
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -97,6 +101,7 @@ fun TaskDetailScreen(
     onToggleSubtask: (RuzTask) -> Unit,
     onOpenTask: (RuzTask) -> Unit,
     onRemoveLink: (RuzLink) -> Unit,
+    onPostpone: (days: Int) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val today = remember { localNow().date }
@@ -112,15 +117,16 @@ fun TaskDetailScreen(
     var newSub by remember(task.id) { mutableStateOf<String?>(null) }
 
     // Dışarıdan gelen değişiklikleri (tamamlandı, liste) al; düzenlenen alanlar korunur.
-    LaunchedEffect(task.done, task.listId, task.parentId) {
-        edit = edit.copy(done = task.done, listId = task.listId, parentId = task.parentId)
+    // "Yarına at" tarihleri dışarıdan değiştirir; eski tarihler geri kaydedilmesin diye onlar da alınır.
+    LaunchedEffect(task.done, task.listId, task.parentId, task.dates) {
+        edit = edit.copy(done = task.done, listId = task.listId, parentId = task.parentId, dates = task.dates)
     }
 
     val latestTask by rememberUpdatedState(task)
     val latestSave by rememberUpdatedState(onSave)
     fun changed(a: RuzTask, b: RuzTask) =
         a.title != b.title || a.notes != b.notes || a.starred != b.starred || a.dates != b.dates ||
-            a.reminderMinBefore != b.reminderMinBefore || a.repeat != b.repeat
+            a.reminderMinBefore != b.reminderMinBefore || a.repeat != b.repeat || a.progress != b.progress
 
     // Kendiliğinden kaydet (yazarken her harfte değil, biraz bekleyince).
     LaunchedEffect(edit) {
@@ -247,6 +253,38 @@ fun TaskDetailScreen(
                             )
                         } else {
                             OptionRow(RuzIcons.Clock, "Tarih/saat ekle") { pickStart = true }
+                        }
+
+                        // ---- yarına at ----
+                        if (!edit.done) {
+                            Row(
+                                Modifier.padding(start = 56.dp, top = 2.dp, bottom = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                AssistChip(onClick = { onPostpone(1) }, label = { Text("→ Yarına at") })
+                                AssistChip(onClick = { onPostpone(7) }, label = { Text("→ Haftaya at") })
+                            }
+                        }
+
+                        // ---- ilerleme ----
+                        if (!edit.done) {
+                            val auto = task.parentId == null && subtasks.isNotEmpty()
+                            val shown = if (auto) progressOf(edit, subtasks) else edit.progress
+                            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp)) {
+                                Text(
+                                    "İlerleme: %$shown" + if (auto) " (alt görevlerden)" else "",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (shown > 0) colors.onSurface else colors.onSurfaceVariant,
+                                )
+                                if (!auto) {
+                                    Slider(
+                                        value = edit.progress.toFloat(),
+                                        onValueChange = { edit = edit.copy(progress = (it / 10f).roundToInt() * 10) },
+                                        valueRange = 0f..100f,
+                                        steps = 9,
+                                    )
+                                }
+                            }
                         }
 
                         // ---- tekrar ----

@@ -46,6 +46,8 @@ internal object WidgetText {
     @Composable fun body() = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 17.sp)
     @Composable fun late() = TextStyle(color = GlanceTheme.colors.error, fontSize = 17.sp)
     @Composable fun muted() = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 14.sp)
+    @Composable fun lateSmall() = TextStyle(color = GlanceTheme.colors.error, fontSize = 14.sp)
+    @Composable fun chip() = TextStyle(color = GlanceTheme.colors.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
 }
 
 internal val TaskIdKey = ActionParameters.Key<String>("taskId")
@@ -80,7 +82,10 @@ internal fun WidgetPill(icon: Int, description: String, onClick: Action) {
     }
 }
 
-/** Görev satırı: yuvarlak tik (dokununca tamamlanır), ad (dokununca detay), sağda küçük not. */
+/**
+ * Görev satırı: yuvarlak tik (dokununca tamamlanır), ad (dokununca detay), sağda küçük not.
+ * [postpone]: sonda "→ yarın" düğmesi (geciken görevler için).
+ */
 @Composable
 internal fun WidgetTaskLine(
     context: Context,
@@ -89,6 +94,8 @@ internal fun WidgetTaskLine(
     trailing: String?,
     ringColor: ColorProvider = GlanceTheme.colors.onSurfaceVariant,
     indent: Boolean = false,
+    lateStyle: Boolean = false,
+    postpone: Boolean = false,
 ) {
     Row(
         GlanceModifier.fillMaxWidth().padding(start = if (indent) 32.dp else 0.dp, top = 6.dp, bottom = 6.dp),
@@ -111,7 +118,33 @@ internal fun WidgetTaskLine(
             maxLines = 1,
             modifier = GlanceModifier.defaultWeight().padding(start = 10.dp).clickable(openTaskAction(context, t.id)),
         )
-        if (trailing != null) Text(trailing, style = WidgetText.muted(), modifier = GlanceModifier.padding(start = 6.dp))
+        if (trailing != null) {
+            Text(
+                trailing,
+                style = if (lateStyle) WidgetText.lateSmall() else WidgetText.muted(),
+                maxLines = 1,
+                modifier = GlanceModifier.padding(start = 6.dp),
+            )
+        }
+        if (postpone) {
+            Box(
+                GlanceModifier.padding(start = 6.dp).height(32.dp)
+                    .background(GlanceTheme.colors.secondaryContainer).cornerRadius(16.dp)
+                    .clickable(actionRunCallback<PostponeTaskAction>(actionParametersOf(TaskIdKey to t.id))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("→ yarın", style = WidgetText.chip(), modifier = GlanceModifier.padding(horizontal = 10.dp))
+            }
+        }
+    }
+}
+
+/** Widget'ta "→ yarın": görevin tarihi yarına alınır (süresi korunur, bağlı ardıllar kayar). */
+class PostponeTaskAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val id = parameters[TaskIdKey] ?: return
+        RuzAndroid.deps(context).repository.postpone(id, days = 1)
+        RuzWidgets.refresh(context)
     }
 }
 

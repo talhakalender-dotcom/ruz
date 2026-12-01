@@ -14,7 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.talha.ruz.data.RuzTask
 import com.talha.ruz.data.TaskRepository
-import com.talha.ruz.remind.reminderTriggerAt
+import com.talha.ruz.remind.nextReminderAt
 import com.talha.ruz.ui.localNow
 import com.talha.ruz.ui.pointLabel
 import kotlinx.coroutines.CoroutineScope
@@ -25,13 +25,14 @@ import kotlinx.datetime.TimeZone
 
 /**
  * Hatırlatıcılar: işler değiştikçe alarmları yeniden kurar, zamanı gelince bildirim gösterir.
- * Bildirimde "Bitti" ve "10 dk ertele" düğmeleri var. Telefon yeniden açılınca [BootReceiver] alarmları geri kurar.
+ * Bildirimde "Bitti", "10 dk ertele" ve "Yarına at" düğmeleri var. Telefon yeniden açılınca [BootReceiver] alarmları geri kurar.
  */
 internal object Reminders {
     const val CHANNEL = "hatirlatici"
     const val ACTION_FIRE = "com.talha.ruz.REMINDER"
     const val ACTION_DONE = "com.talha.ruz.REMINDER_DONE"
     const val ACTION_SNOOZE = "com.talha.ruz.REMINDER_SNOOZE"
+    const val ACTION_POSTPONE = "com.talha.ruz.REMINDER_POSTPONE"
     const val EXTRA_ID = "taskId"
 
     /** Uygulamayı açan niyetteki "şu görevin detayını aç" bilgisi. */
@@ -53,19 +54,18 @@ internal object Reminders {
     }
 
     /**
-     * Görev kimliği → alarm anı. Yalnız bitmemiş, gelecekteki (60 gün içinde) hatırlatmalar.
-     * Hatırlatma ilk tarihe göredir: tarih/saat, yoksa son tarih.
+     * Görev kimliği → bir sonraki alarm anı (60 gün içinde). Yalnız bitmemiş görevler.
+     * İlk gün ilk tarihe göre, sonraki günler (çok günlük işte ve gecikince) her sabah 09:00 ([nextReminderAt]).
+     * Her alarm çalınca sıradaki yeniden kurulur ([ReminderReceiver]).
      */
     fun plan(tasks: List<RuzTask>): Map<String, Long> {
         val tz = TimeZone.currentSystemDefault()
         val now = System.currentTimeMillis()
         val horizon = now + HORIZON_DAYS * 86_400_000L
         return tasks.asSequence()
-            .filter { !it.done && it.dates.firstAt != null }
-            .mapNotNull { t ->
-                reminderTriggerAt(t.dates.firstAt!!, !t.dates.firstHasTime, t.reminderMinBefore, tz)?.let { t.id to it }
-            }
-            .filter { (_, at) -> at > now && at < horizon }
+            .filter { !it.done }
+            .mapNotNull { t -> nextReminderAt(t.dates, t.reminderMinBefore, now, tz)?.let { t.id to it } }
+            .filter { (_, at) -> at < horizon }
             .toMap()
     }
 
@@ -162,6 +162,7 @@ internal object Reminders {
             .setContentIntent(open)
             .addAction(0, "Bitti", actionPending(context, ACTION_DONE, item.id))
             .addAction(0, "$SNOOZE_MIN dk ertele", actionPending(context, ACTION_SNOOZE, item.id))
+            .addAction(0, "Yarına at", actionPending(context, ACTION_POSTPONE, item.id))
             .build()
         NotificationManagerCompat.from(context).notify(notificationId(item.id), n)
     }

@@ -11,7 +11,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** Alarm çalınca bildirim gösterir; bildirimdeki "Bitti" / "Ertele" düğmelerini işler. */
+/**
+ * Alarm çalınca bildirim gösterir ve sıradaki günün alarmını kurar;
+ * bildirimdeki "Bitti" / "Ertele" / "Yarına at" düğmelerini işler.
+ */
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra(Reminders.EXTRA_ID) ?: return
@@ -22,8 +25,16 @@ class ReminderReceiver : BroadcastReceiver() {
                 val repo = RuzAndroid.deps(app).repository
                 when (intent.action) {
                     Reminders.ACTION_FIRE -> {
-                        val item = repo.tasks.first().firstOrNull { it.id == id }
+                        val tasks = repo.tasks.first()
+                        val item = tasks.firstOrNull { it.id == id }
                         if (item != null && !item.done) Reminders.show(app, item)
+                        // Çalan alarm tükendi; ertesi sabahki (her gün 09:00) yeniden kurulur.
+                        Reminders.apply(app, Reminders.plan(tasks))
+                    }
+                    Reminders.ACTION_POSTPONE -> {
+                        NotificationManagerCompat.from(app).cancel(Reminders.notificationId(id))
+                        repo.postpone(id, days = 1)
+                        Reminders.apply(app, Reminders.plan(repo.tasks.first()))
                     }
                     Reminders.ACTION_DONE -> {
                         repo.setDone(id, true)

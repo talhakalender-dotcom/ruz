@@ -26,47 +26,31 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.text.Text
 import com.talha.ruz.R
+import com.talha.ruz.agenda.AgendaEntry
+import com.talha.ruz.agenda.AgendaTask
+import com.talha.ruz.agenda.buildAgenda
 import com.talha.ruz.data.RuzTask
 import com.talha.ruz.platform.RuzAndroid
-import com.talha.ruz.ui.epochToLocal
-import com.talha.ruz.ui.hhmm
-import com.talha.ruz.ui.isOverdue
-import com.talha.ruz.ui.localNow
 import kotlinx.coroutines.flow.first
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.daysUntil
+import kotlinx.datetime.TimeZone
 
-/** Yakında bölümündeki bir görev: en yakın tarihi, kaç gün kaldığı, başlangıç mı son tarih mi. */
-private data class Upcoming(val task: RuzTask, val days: Int, val isDue: Boolean, val at: Long)
+/** Widget'taki satır: görev ve sağındaki kısa etiket. */
+private data class WidgetEntry(val task: RuzTask, val label: String)
 
 /** Widget'ın gösterdiği anlık durum. */
 private data class WidgetState(
-    val today: List<RuzTask>,
-    val overdue: List<RuzTask>,
-    val upcoming: List<Upcoming>,
+    val overdue: List<WidgetEntry>,
+    val today: List<WidgetEntry>,
+    val upcoming: List<WidgetEntry>,
 )
 
-private fun LocalDate.of(ms: Long?): LocalDate? = ms?.let { epochToLocal(it).date }
-
+/** Saatle aynı gündem kuralları (core: buildAgenda); gecikenler Bugün'ün başında, tarihleri değişmez. */
 private fun buildState(tasks: List<RuzTask>): WidgetState {
-    val today = localNow().date
-    val now = System.currentTimeMillis()
     val open = tasks.filter { !it.done && it.hasDates }
-    val overdue = open.filter { it.isOverdue(now) }.sortedBy { it.dates.dueAt }
-    val todayTasks = open
-        .filter { it !in overdue }
-        .filter { today.of(it.dates.startAt) == today || today.of(it.dates.dueAt) == today }
-        .sortedWith(compareBy({ it.dates.firstHasTime.not() }, { it.dates.firstAt }))
-    val shown = (overdue + todayTasks).map { it.id }.toSet()
-    val upcoming = open.filter { it.id !in shown }.mapNotNull { t ->
-        // Bugünden sonraki ilk olay: başlangıç ya da son tarih.
-        val events = listOfNotNull(
-            t.dates.startAt?.let { Triple(it, false, today.of(it)!!) },
-            t.dates.dueAt?.let { Triple(it, true, today.of(it)!!) },
-        ).filter { it.third > today }.sortedBy { it.first }
-        events.firstOrNull()?.let { (at, isDue, day) -> Upcoming(t, today.daysUntil(day), isDue, at) }
-    }.sortedBy { it.at }
-    return WidgetState(todayTasks, overdue, upcoming)
+    val byId = open.associateBy { it.id }
+    val a = buildAgenda(open.map { AgendaTask(it.id, it.title, it.dates) }, System.currentTimeMillis(), TimeZone.currentSystemDefault())
+    fun List<AgendaEntry>.toWidget() = mapNotNull { e -> byId[e.task.id]?.let { WidgetEntry(it, e.label) } }
+    return WidgetState(a.overdue.toWidget(), a.today.toWidget(), a.upcoming.toWidget())
 }
 
 /**
@@ -114,22 +98,16 @@ private fun Content(context: Context, s: WidgetState) {
             if (s.today.isEmpty() && s.overdue.isEmpty()) {
                 item { Text("Bugün için görev yok", style = muted, modifier = GlanceModifier.padding(start = 8.dp, top = 4.dp)) }
             }
-            s.overdue.forEach { t ->
-                item { WidgetTaskLine(context, t, late, "gecikti", ringColor = colors.error) }
+            s.overdue.forEach { e ->
+                item { WidgetTaskLine(context, e.task, late, e.label, ringColor = colors.error, lateStyle = true, postpone = true) }
             }
-            s.today.forEach { t ->
-                val time = t.dates.startAt?.takeIf { t.dates.startHasTime }?.let { hhmm(epochToLocal(it).time) }
-                    ?: t.dates.dueAt?.takeIf { t.dates.dueHasTime }?.let { "son " + hhmm(epochToLocal(it).time) }
-                item { WidgetTaskLine(context, t, body, time) }
+            s.today.forEach { e ->
+                item { WidgetTaskLine(context, e.task, body, e.label.ifEmpty { null }) }
             }
             if (s.upcoming.isNotEmpty()) {
                 item { Text("Yakında", style = section, modifier = GlanceModifier.padding(start = 8.dp, top = 10.dp)) }
-                s.upcoming.forEach { u ->
-                    val day = when (u.days) {
-                        1 -> "yarın"
-                        else -> "${u.days} gün"
-                    }
-                    item { WidgetTaskLine(context, u.task, body, "$day · " + if (u.isDue) "son tarih" else "başlıyor") }
+                s.upcoming.forEach { e ->
+                    item { WidgetTaskLine(context, e.task, body, e.label) }
                 }
             }
         }

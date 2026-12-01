@@ -62,6 +62,7 @@ import com.talha.ruz.tasks.GanttSpan
 import com.talha.ruz.tasks.futureOccurrences
 import com.talha.ruz.tasks.ganttSpan
 import com.talha.ruz.ui.isOverdue
+import com.talha.ruz.data.progressOf
 import com.talha.ruz.gantt.DragHandle
 import com.talha.ruz.gantt.Span
 import com.talha.ruz.gantt.TimeScale
@@ -191,6 +192,10 @@ fun GanttChart(
         var selectedId by remember { mutableStateOf<String?>(null) }
 
         // ---- satırlar ----
+        val progressById = remember(tasks) {
+            val kids = tasks.filter { it.parentId != null }.groupBy { it.parentId!! }
+            tasks.associate { it.id to progressOf(it, kids[it.id].orEmpty()) }
+        }
         val viewEndMs = scale.time(timelineW).toLong() + DAY_MS
         fun barsOf(t: RuzTask): List<GanttBar> {
             val gs = t.ganttSpan(tz) ?: return emptyList()
@@ -210,12 +215,13 @@ fun GanttChart(
                 val kids = inList.filter { it.parentId != null && it.parentId in ids }.groupBy { it.parentId!! }
                 val tops = inList.filter { it.parentId == null || it.parentId !in ids }
                     .sortedWith(compareBy({ it.order }, { it.createdAt }))
-                // Tamamlanmış ve tarihi olmayan görevler gösterilmez; tarihsiz açık görevler boş satırdır.
-                fun shown(t: RuzTask) = !t.done || t.ganttSpan(tz) != null
+                // Tamamlanan görevler gösterilmez; tarihsiz açık görevler boş satırdır.
+                // Tamamlanmış üst görevin açık alt görevi varsa üst görev yalnız başlık olarak kalır.
                 val order = compareBy<RuzTask>({ it.order }, { it.createdAt })
-                val units = tops.filter(::shown).map { top ->
-                    val kidRows = kids[top.id].orEmpty().filter(::shown).sortedWith(order).map { k -> k to barsOf(k) }
-                    Triple(top, barsOf(top), kidRows)
+                val units = tops.mapNotNull { top ->
+                    val kidRows = kids[top.id].orEmpty().filter { !it.done }.sortedWith(order).map { k -> k to barsOf(k) }
+                    if (top.done && kidRows.isEmpty()) return@mapNotNull null
+                    Triple(top, if (top.done) emptyList() else barsOf(top), kidRows)
                 }
                 if (units.isEmpty()) return@forEach
                 val groupCollapsed = list.id in collapsed
@@ -604,6 +610,7 @@ fun GanttChart(
                                         ctx, row, bar, x0, x1, top, barH, preview != null, barColor, colors.onPrimary, colors.error,
                                         overdue = !bar.ghost && bar.task.isOverdue(nowMs),
                                         textRoom = if (bar.ghost) 0f else textRoom,
+                                        progress = if (bar.ghost) 0 else progressById[bar.task.id] ?: 0,
                                     )
                                 }
                             }
@@ -823,6 +830,7 @@ private fun DrawScope.drawBar(
     errorColor: Color,
     overdue: Boolean,
     textRoom: Float = Float.MAX_VALUE,
+    progress: Int = 0,
 ) {
     val t = bar.task
     val color = when {
@@ -859,7 +867,15 @@ private fun DrawScope.drawBar(
 
     val w = x1 - x0
     val radius = CornerRadius(ctx.px(6f))
-    drawRoundRect(color, topLeft = Offset(x0, top), size = Size(w, barH), cornerRadius = radius)
+    if (progress in 1..99) {
+        // İlerleme: çubuğun yapılan kısmı dolu, kalanı soluk.
+        drawRoundRect(color.copy(alpha = color.alpha * 0.45f), topLeft = Offset(x0, top), size = Size(w, barH), cornerRadius = radius)
+        clipRect(left = x0, top = top, right = x0 + w * progress / 100f, bottom = top + barH) {
+            drawRoundRect(color, topLeft = Offset(x0, top), size = Size(w, barH), cornerRadius = radius)
+        }
+    } else {
+        drawRoundRect(color, topLeft = Offset(x0, top), size = Size(w, barH), cornerRadius = radius)
+    }
     // Son tarihi geçmiş görev: sağ ucu kırmızı.
     if (overdue && w > ctx.px(8f)) {
         val capW = min(ctx.px(6f), w / 2f)
@@ -872,14 +888,15 @@ private fun DrawScope.drawBar(
     }
     if (bar.ghost) return
     val inside = w - ctx.px(16f)
+    val label = if (progress in 1..99) "${t.title} · %$progress" else t.title
     if (inside >= ctx.px(36f)) {
         // Çubuk ekranın solundan taşıyorsa metin görünür kısımda başlar.
         val start = max(x0, ctx.labelW) + ctx.px(8f)
-        val l = ctx.measure(t.title, textStyle, x1 - start - ctx.px(8f))
+        val l = ctx.measure(label, textStyle, x1 - start - ctx.px(8f))
         if (x1 - start > ctx.px(30f)) drawText(l, topLeft = Offset(start, top + (barH - l.size.height) / 2f))
     } else if (x1 > ctx.labelW && textRoom >= ctx.px(24f)) {
         // Tamamen ekranın solunda kalan çubuğun adı yazılmaz (sol sütunda zaten var).
-        val l = ctx.measure(t.title, textStyle.copy(color = if (t.done) ctx.muted else ctx.text), min(ctx.px(220f), textRoom))
+        val l = ctx.measure(label, textStyle.copy(color = if (t.done) ctx.muted else ctx.text), min(ctx.px(220f), textRoom))
         drawText(l, topLeft = Offset(max(x1, ctx.labelW) + ctx.px(6f), top + (barH - l.size.height) / 2f))
     }
 }

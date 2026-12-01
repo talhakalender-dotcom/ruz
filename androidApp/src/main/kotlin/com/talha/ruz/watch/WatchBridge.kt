@@ -37,7 +37,7 @@ object WatchBridge {
     }
 }
 
-/** Saat → telefon: saatte tamamlanan görev ve sesle söylenen Hızlı not. */
+/** Saat → telefon: saatte tamamlanan, ileri alınan görev ve sesle söylenen Hızlı not. */
 class PhoneWearListener : WearableListenerService() {
     override fun onMessageReceived(event: MessageEvent) {
         val text = String(event.data, Charsets.UTF_8).trim()
@@ -48,6 +48,11 @@ class PhoneWearListener : WearableListenerService() {
             when (event.path) {
                 WatchPaths.DONE -> repo.setDone(text, true)
                 WatchPaths.ADD -> repo.addTask(repo.ensureQuickList(), text)
+                WatchPaths.POSTPONE -> {
+                    val id = text.substringBefore('|')
+                    val days = text.substringAfter('|', "1").toIntOrNull()?.coerceIn(1, 30) ?: 1
+                    repo.postpone(id, days)
+                }
                 else -> return@runBlocking
             }
             WatchBridge.publishNow(applicationContext)

@@ -1,0 +1,2 @@
+-- Sürüm 1 → 2: görevlere ilerleme yüzdesi (0–100). Mevcut görevler %0 ile korunur.
+ALTER TABLE task ADD COLUMN progress INTEGER NOT NULL DEFAULT 0;

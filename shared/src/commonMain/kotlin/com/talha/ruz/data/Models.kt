@@ -37,9 +37,21 @@ data class RuzTask(
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
     val deletedAt: Long? = null,
+    /** İlerleme yüzdesi (0–100). Alt görevi olan üst görevde gösterilen değer [progressOf] ile hesaplanır. */
+    val progress: Int = 0,
 ) {
     val isSubtask: Boolean get() = parentId != null
     val hasDates: Boolean get() = !dates.isEmpty
+}
+
+/**
+ * Gösterilecek ilerleme: tamamlanmış görev %100; alt görevi olan üst görevde alt görevlerin ortalaması
+ * (tamamlananlar %100 sayılır); diğerlerinde girilen değer.
+ */
+fun progressOf(task: RuzTask, children: List<RuzTask>): Int = when {
+    task.done -> 100
+    children.isNotEmpty() -> children.sumOf { if (it.done) 100 else it.progress } / children.size
+    else -> task.progress
 }
 
 data class RuzLink(

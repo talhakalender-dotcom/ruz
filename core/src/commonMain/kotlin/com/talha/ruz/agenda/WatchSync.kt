@@ -10,6 +10,8 @@ object WatchPaths {
     const val DONE = "/ruz/done"
     /** Saat → telefon: Hızlı notlar'a ekle (ileti, içerik metin). */
     const val ADD = "/ruz/add"
+    /** Saat → telefon: görevi ileri al (ileti, içerik "kimlik|gün"; 1 = yarına, 7 = haftaya). */
+    const val POSTPONE = "/ruz/postpone"
 }
 
 /**
