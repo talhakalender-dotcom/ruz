@@ -21,6 +21,13 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +57,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.talha.ruz.data.Backup
+import com.talha.ruz.data.BackupSummary
 import com.talha.ruz.data.RuzList
+import com.talha.ruz.data.Snapshot
+import com.talha.ruz.platform.rememberBackupFiles
+import com.talha.ruz.ui.search.SearchScreen
 import com.talha.ruz.data.RuzTask
 import com.talha.ruz.data.planChange
 import com.talha.ruz.gantt.DragHandle
@@ -100,6 +112,10 @@ private fun MainScreen(deps: RuzDeps, launchAction: LaunchAction?) {
     var adding by remember { mutableStateOf(false) }
     var newList by remember { mutableStateOf(false) }
     var renameList by remember { mutableStateOf<RuzList?>(null) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var mainMenu by remember { mutableStateOf(false) }
+    /** Açılan yedek dosyası: onay bekliyor. */
+    var restore by remember { mutableStateOf<Pair<Snapshot, BackupSummary>?>(null) }
 
     LaunchedEffect(Unit) {
         val quick = repo.ensureQuickList()
@@ -128,6 +144,14 @@ private fun MainScreen(deps: RuzDeps, launchAction: LaunchAction?) {
             if (r == SnackbarResult.ActionPerformed && undo != null) undo()
         }
     }
+
+    val backupFiles = rememberBackupFiles(
+        onSaved = { ok -> notify(if (ok) "Yedek kaydedildi" else "Yedek kaydedilemedi") },
+        onOpened = { text ->
+            val decoded = text?.let { Backup.decode(it) }
+            if (decoded == null) notify("Bu dosya bir Ruz yedeği değil") else restore = decoded
+        },
+    )
 
     fun toggleDone(t: RuzTask) {
         scope.launch {
@@ -226,9 +250,36 @@ private fun MainScreen(deps: RuzDeps, launchAction: LaunchAction?) {
                         .background(MaterialTheme.colorScheme.background)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
                 ) {
-                    // Uygulama adı yazılmaz, yalnızca simgesi.
-                    Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp), contentAlignment = Alignment.Center) {
-                        Image(RuzIcons.Logo, contentDescription = "Ruz", modifier = Modifier.size(34.dp))
+                    // Uygulama adı yazılmaz, yalnızca simgesi. Sağda arama ve menü (yedek).
+                    Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+                        Image(RuzIcons.Logo, contentDescription = "Ruz", modifier = Modifier.padding(vertical = 6.dp).size(34.dp))
+                        Row(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) {
+                            IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, contentDescription = "Ara") }
+                            if (backupFiles != null) {
+                                Box {
+                                    IconButton(onClick = { mainMenu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Menü") }
+                                    DropdownMenu(expanded = mainMenu, onDismissRequest = { mainMenu = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text("Yedekle") },
+                                            onClick = {
+                                                mainMenu = false
+                                                scope.launch {
+                                                    val text = Backup.encode(repo.exportAll(), nowMs())
+                                                    backupFiles.save("ruz-yedek-${now.date}.json", text)
+                                                }
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Geri yükle") },
+                                            onClick = {
+                                                mainMenu = false
+                                                backupFiles.open()
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     if (deps.isPreview) {
                         Text(
@@ -330,6 +381,17 @@ private fun MainScreen(deps: RuzDeps, launchAction: LaunchAction?) {
             }
         }
 
+        // ---- arama (tam ekran; görev detayı üstünde açılır, geri gelince arama durur) ----
+        if (searching) {
+            SearchScreen(
+                lists = lists,
+                tasks = tasks,
+                today = now.date,
+                onOpen = { detailId = it.id },
+                onClose = { searching = false },
+            )
+        }
+
         // ---- görev detayı (tam ekran) ----
         val detail = detailId?.let { id -> tasks.firstOrNull { it.id == id } }
         if (detailId != null && detail == null && tasks.isNotEmpty()) {
@@ -412,6 +474,33 @@ private fun MainScreen(deps: RuzDeps, launchAction: LaunchAction?) {
         } else {
             adding = false
         }
+    }
+
+    restore?.let { (data, info) ->
+        val at = epochToLocal(info.createdAt)
+        AlertDialog(
+            onDismissRequest = { restore = null },
+            title = { Text("Yedekten geri yükle") },
+            text = {
+                Text(
+                    "Yedek: ${longDayLabel(at.date)} ${hhmm(at.time)}\n" +
+                        "${info.lists} liste, ${info.tasks} görev.\n\n" +
+                        "Şu anki listelerin ve görevlerin yerine yedektekiler gelir.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    restore = null
+                    scope.launch {
+                        val before = repo.exportAll()
+                        repo.replaceAll(data)
+                        selected = repo.ensureQuickList()
+                        notify("Yedek geri yüklendi") { repo.replaceAll(before) }
+                    }
+                }) { Text("Geri yükle") }
+            },
+            dismissButton = { TextButton(onClick = { restore = null }) { Text("Vazgeç") } },
+        )
     }
 
     if (newList) {

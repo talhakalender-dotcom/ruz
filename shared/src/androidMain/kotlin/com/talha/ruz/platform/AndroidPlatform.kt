@@ -10,6 +10,7 @@ import com.talha.ruz.reminders.Reminders
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Süreç boyunca tek bağımlılık seti. Uygulama, bildirim düğmeleri ve açılış alıcısı aynı veritabanını kullanır.
@@ -28,7 +29,10 @@ object RuzAndroid {
         if (app.getDatabasePath("ruz.db").exists()) app.deleteDatabase("ruz.db")
         val driver = AndroidSqliteDriver(RuzDatabase.Schema, app, "ruz-gorevler.db")
         val repository = SqlTaskRepository(RuzDatabase(driver), Dispatchers.IO)
-        Reminders.start(app, repository, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        Reminders.start(app, repository, background)
+        // Haftalık otomatik yedek (İndirilenler/Ruz).
+        background.launch { runCatching { AutoBackup.runIfDue(app, repository) } }
         return RuzDeps(
             repository = repository,
             platform = AndroidPlatformActions,

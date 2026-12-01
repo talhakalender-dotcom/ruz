@@ -168,6 +168,40 @@ class TaskRepositoryTest {
         assertEquals(TaskDates(dayMs(7), false), r.tasks.first().first { it.id == t }.dates)
     }
 
+    @Test fun backupRoundTripAndRestore() = runTest {
+        val r = repo()
+        val q = r.ensureQuickList()
+        val l = r.addList("Şantiye")
+        val p = r.addTask(l, "Kalıp", notes = "B blok", dates = TaskDates(ms(1), false, ms(3), false))
+        val k = r.addTask(l, "Donatı", parentId = p)
+        r.setProgress(k, 60)
+        r.addTask(q, "Not")
+        val b = r.addTask(l, "Beton", dates = TaskDates(ms(4), false))
+        r.addLink(p, b)
+        r.setDone(r.addTask(l, "Bitmiş"), true)
+
+        val text = Backup.encode(r.exportAll(), now = 123L)
+        val (data, info) = assertNotNull(Backup.decode(text))
+        assertEquals(2, info.lists)
+        assertEquals(5, info.tasks)
+        assertEquals(123L, info.createdAt)
+
+        // Başka telefona (boş uygulamaya) geri yükle: her şey aynı gelir.
+        val other = repo()
+        other.ensureQuickList()
+        other.replaceAll(data)
+        suspend fun MemoryTaskRepository.shape() =
+            Triple(
+                lists.first().map { it.id to it.name }.toSet(),
+                tasks.first().map { listOf(it.id, it.listId, it.parentId, it.title, it.notes, it.done, it.dates, it.progress) }.toSet(),
+                links.first().map { it.predecessorId to it.successorId }.toSet(),
+            )
+        assertEquals(r.shape(), other.shape())
+        assertEquals(1, other.lists.first().count { it.isQuick })
+        assertNull(Backup.decode("{\"merhaba\": 1}"))
+        assertNull(Backup.decode("bozuk"))
+    }
+
     @Test fun progressOfParentFollowsChildren() = runTest {
         val r = repo()
         val l = r.addList("L")

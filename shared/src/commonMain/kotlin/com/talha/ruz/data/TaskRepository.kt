@@ -305,6 +305,30 @@ abstract class TaskRepository {
         Unit
     }
 
+    // ---- yedek ----
+
+    /** Yedeklenecek her şey (silinenler hariç); [Backup.encode] metne çevirir. */
+    suspend fun exportAll(): Snapshot = mutex.withLock {
+        val s = snapshot()
+        Snapshot(s.lists.filter { it.deletedAt == null }, s.tasks.filter { it.deletedAt == null }, s.links.filter { it.deletedAt == null })
+    }
+
+    /**
+     * Yedekten geri yükler: şu anki kayıtların yerine yedektekiler gelir.
+     * Yedekte olmayan kayıtlar silinmiş işaretlenir (veritabanından atılmaz). "Geri al" için önceki hâl [exportAll] ile alınır.
+     */
+    suspend fun replaceAll(data: Snapshot) = change {
+        val listIds = data.lists.map { it.id }.toSet()
+        val taskIds = data.tasks.map { it.id }.toSet()
+        val linkIds = data.links.map { it.id }.toSet()
+        allLists().filter { it.deletedAt == null && it.id !in listIds }.forEach { put(it.copy(deletedAt = now)) }
+        allTasks().filter { it.deletedAt == null && it.id !in taskIds }.forEach { put(it.copy(deletedAt = now)) }
+        allLinks().filter { it.deletedAt == null && it.id !in linkIds }.forEach { put(it.copy(deletedAt = now)) }
+        data.lists.forEach { put(it.copy(deletedAt = null)) }
+        data.tasks.forEach { put(it.copy(deletedAt = null)) }
+        data.links.forEach { put(it.copy(deletedAt = null)) }
+    }
+
     companion object {
         const val QUICK_LIST_NAME = "Hızlı notlar"
     }

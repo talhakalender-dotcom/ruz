@@ -23,3 +23,6 @@ actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = Unit
 
 @Composable
 actual fun rememberSpeechInput(onText: (String) -> Unit): (() -> Unit)? = null
+
+@Composable
+actual fun rememberBackupFiles(onSaved: (Boolean) -> Unit, onOpened: (String?) -> Unit): BackupFiles? = null
