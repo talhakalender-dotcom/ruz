@@ -212,6 +212,7 @@ private fun TaskButton(line: Line, pending: Boolean, onClick: () -> Unit, onLong
                     overflow = TextOverflow.Ellipsis,
                     textDecoration = if (pending) TextDecoration.LineThrough else null,
                     color = if (line.late && !pending) error else Color.Unspecified,
+                    textAlign = TextAlign.Start,
                     modifier = Modifier.weight(1f),
                 )
                 val sub = if (pending) "✓ geri al" else e.label
